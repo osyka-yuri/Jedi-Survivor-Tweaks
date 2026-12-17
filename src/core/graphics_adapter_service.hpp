@@ -56,19 +56,26 @@ public:
         Subscription& operator=(Subscription&& other) noexcept;
 
         // Join barrier. Must not be called by this subscription's own callback.
-        void Reset();
+        void Reset() noexcept;
+
         [[nodiscard]] explicit operator bool() const noexcept { return m_owner != nullptr; }
 
     private:
         friend class GraphicsAdapterService;
+
         Subscription(GraphicsAdapterService* owner, std::shared_ptr<Subscriber> subscriber)
-            : m_owner(owner), m_subscriber(std::move(subscriber)) {}
+            : m_owner(owner),
+              m_subscriber(std::move(subscriber)) {}
 
         GraphicsAdapterService* m_owner = nullptr;
         std::shared_ptr<Subscriber> m_subscriber;
     };
 
     [[nodiscard]] static GraphicsAdapterService& Instance();
+
+    GraphicsAdapterService(const GraphicsAdapterService&) = delete;
+    GraphicsAdapterService& operator=(const GraphicsAdapterService&) = delete;
+
     [[nodiscard]] GraphicsAdapterSnapshot Snapshot() const;
 
     void Start() noexcept;
@@ -99,9 +106,6 @@ private:
     GraphicsAdapterService();
     ~GraphicsAdapterService();
 
-    GraphicsAdapterService(const GraphicsAdapterService&) = delete;
-    GraphicsAdapterService& operator=(const GraphicsAdapterService&) = delete;
-
     struct Subscriber {
         // Serializes publications for this subscriber without holding the
         // service mutex across consumer work.
@@ -115,8 +119,8 @@ private:
     };
 
     [[nodiscard]] static ProbeResult ProbeAdapter(GraphicsAdapterId id);
-    [[nodiscard]] static GraphicsAdapterSnapshot ClassifyAdapter(
-        GraphicsAdapterId id, uint64_t dedicatedBytes, bool software) noexcept;
+    [[nodiscard]] static GraphicsAdapterSnapshot
+    ClassifyAdapter(GraphicsAdapterId id, uint64_t dedicatedBytes, bool software) noexcept;
     [[nodiscard]] static std::chrono::milliseconds RetryDelay(uint32_t attempt) noexcept;
 
     void StartWorkerLocked();
@@ -125,10 +129,10 @@ private:
         GraphicsAdapterSnapshot candidate) noexcept;
     void SetCapacitySourceLocked(const GraphicsAdapterSnapshot& snapshot) noexcept;
     void ApplyCandidate(GraphicsAdapterSnapshot candidate, bool force = false);
-    static void Invoke(
-        const std::shared_ptr<Subscriber>& subscriber,
+    static void Invoke(const std::shared_ptr<Subscriber>& subscriber,
         const GraphicsAdapterSnapshot& snapshot,
-        uint64_t sequence);
+        uint64_t sequence,
+        bool allowLogger = true);
     void Unsubscribe(const std::shared_ptr<Subscriber>& subscriber);
 
     mutable std::mutex m_mutex;

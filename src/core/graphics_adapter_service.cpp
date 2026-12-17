@@ -1,12 +1,22 @@
 #include "graphics_adapter_service.hpp"
+#include "logging.hpp"
 
 #include <windows.h>
+
 #include <dxgi1_6.h>
 #include <wrl/client.h>
 
 #include <algorithm>
 #include <array>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <memory>
+#include <mutex>
+#include <optional>
 #include <utility>
+#include <vector>
 
 #pragma comment(lib, "dxgi.lib")
 
@@ -31,14 +41,22 @@ GraphicsAdapterService& GraphicsAdapterService::Instance() {
 }
 
 GraphicsAdapterService::GraphicsAdapterService()
-    : m_probeFunction(&GraphicsAdapterService::ProbeAdapter) {}
-
-GraphicsAdapterService::~GraphicsAdapterService() {
-    Stop();
+    : m_probeFunction(&GraphicsAdapterService::ProbeAdapter) {
 }
 
-GraphicsAdapterSnapshot GraphicsAdapterService::ClassifyAdapter(
-    GraphicsAdapterId id, uint64_t dedicatedBytes, bool software) noexcept {
+GraphicsAdapterService::~GraphicsAdapterService() {
+    try {
+        Stop();
+    } catch (const std::exception& error) {
+        ReportSuppressedException("GraphicsAdapterService::~GraphicsAdapterService", error.what());
+    } catch (...) {
+        ReportSuppressedException("GraphicsAdapterService::~GraphicsAdapterService", nullptr);
+    }
+}
+
+GraphicsAdapterSnapshot GraphicsAdapterService::ClassifyAdapter(GraphicsAdapterId id,
+    uint64_t dedicatedBytes,
+    bool software) noexcept {
     GraphicsAdapterSnapshot snapshot{.id = id};
     if (!software && dedicatedBytes >= kMinimumDedicatedVideoMemoryBytes) {
         snapshot.dedicatedVideoMemoryBytes = dedicatedBytes;
@@ -51,8 +69,7 @@ GraphicsAdapterSnapshot GraphicsAdapterService::Snapshot() const {
     return m_snapshot;
 }
 
-GraphicsAdapterService::ProbeResult
-GraphicsAdapterService::ProbeAdapter(GraphicsAdapterId id) {
+GraphicsAdapterService::ProbeResult GraphicsAdapterService::ProbeAdapter(GraphicsAdapterId id) {
     Microsoft::WRL::ComPtr<IDXGIFactory4> factory;
     if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) {
         return ProbeResult{
@@ -78,8 +95,7 @@ GraphicsAdapterService::ProbeAdapter(GraphicsAdapterId id) {
     }
 
     return ProbeResult{
-        .snapshot = ClassifyAdapter(
-            id,
+        .snapshot = ClassifyAdapter(id,
             description.DedicatedVideoMemory,
             (description.Flags & DXGI_ADAPTER_FLAG3_SOFTWARE) != 0),
         .disposition = ProbeDisposition::Complete,
@@ -88,8 +104,7 @@ GraphicsAdapterService::ProbeAdapter(GraphicsAdapterId id) {
 
 std::chrono::milliseconds GraphicsAdapterService::RetryDelay(uint32_t attempt) noexcept {
     using namespace std::chrono_literals;
-    constexpr std::array<std::chrono::milliseconds, 6> delays{
-        100ms, 500ms, 2s, 5s, 15s, 30s};
+    constexpr std::array<std::chrono::milliseconds, 6> delays{100ms, 500ms, 2s, 5s, 15s, 30s};
     return delays[(std::min)(static_cast<size_t>(attempt), delays.size() - 1)];
 }
 
@@ -109,9 +124,12 @@ void GraphicsAdapterService::Start() noexcept {
             StartWorkerLocked();
         }
         m_probeCv.notify_all();
-    } catch (...) {
+    } catch (const std::exception& error) {
         // A later adapter report retries worker creation. Until then consumers
         // retain the conservative legacy policy.
+        ReportSuppressedException("GraphicsAdapterService::Start", error.what(), true);
+    } catch (...) {
+        ReportSuppressedException("GraphicsAdapterService::Start", nullptr, true);
     }
 }
 
@@ -153,9 +171,8 @@ void GraphicsAdapterService::ReportAdapterId(GraphicsAdapterId id) noexcept {
             const bool sameId = m_snapshot.id == id;
             const bool completed = sameId && m_completedProbeId == id;
             const bool hasCapacity = sameId && m_snapshot.HasDedicatedVideoMemory();
-            const bool alreadyQueued =
-                (m_pendingProbe && m_pendingProbe->id == id) ||
-                (m_inFlightProbe && m_inFlightProbe->id == id);
+            const bool alreadyQueued = (m_pendingProbe && m_pendingProbe->id == id) ||
+                                       (m_inFlightProbe && m_inFlightProbe->id == id);
 
             if (!sameId) {
                 ++m_probeGeneration;
@@ -173,7 +190,10 @@ void GraphicsAdapterService::ReportAdapterId(GraphicsAdapterId id) noexcept {
                 subscribers = m_subscribers;
             } else if (completed) {
                 return;
-            } else if (!alreadyQueued && !hasCapacity) {
+            } else if (!alreadyQueued) {
+                if (hasCapacity) {
+                    return;
+                }
                 ++m_probeGeneration;
                 m_pendingProbe = ProbeWork{
                     .id = id,
@@ -181,8 +201,6 @@ void GraphicsAdapterService::ReportAdapterId(GraphicsAdapterId id) noexcept {
                     .attempt = 0,
                     .notBefore = std::chrono::steady_clock::now(),
                 };
-            } else if (!alreadyQueued) {
-                return;
             }
 
             // Starting a thread is only a fallback for reports that beat the
@@ -190,16 +208,19 @@ void GraphicsAdapterService::ReportAdapterId(GraphicsAdapterId id) noexcept {
             StartWorkerLocked();
         }
 
-    } catch (...) {
+    } catch (const std::exception& error) {
         // Never unwind through D3D12CreateDevice or a ReShade callback. A
         // later identity report can start the queued probe if thread creation
         // was temporarily unavailable.
+        ReportSuppressedException("GraphicsAdapterService::ReportAdapterId", error.what());
+    } catch (...) {
+        ReportSuppressedException("GraphicsAdapterService::ReportAdapterId", nullptr);
     }
 
     m_probeCv.notify_all();
     if (sequence != 0) {
         for (const auto& subscriber : subscribers) {
-            Invoke(subscriber, publication, sequence);
+            Invoke(subscriber, publication, sequence, false);
         }
     }
 }
@@ -207,9 +228,7 @@ void GraphicsAdapterService::ReportAdapterId(GraphicsAdapterId id) noexcept {
 void GraphicsAdapterService::ProbeLoop() {
     std::unique_lock lock(m_mutex);
     while (!m_probeStopRequested) {
-        m_probeCv.wait(lock, [this] {
-            return m_probeStopRequested || m_pendingProbe.has_value();
-        });
+        m_probeCv.wait(lock, [this] { return m_probeStopRequested || m_pendingProbe.has_value(); });
         if (m_probeStopRequested) {
             break;
         }
@@ -239,9 +258,12 @@ void GraphicsAdapterService::ProbeLoop() {
             if (probe) {
                 result = probe(work.id);
             }
-        } catch (...) {
+        } catch (const std::exception& error) {
             // A failed custom/platform probe follows the same retry path as a
             // transient HRESULT and cannot terminate the worker.
+            ReportSuppressedException("GraphicsAdapterService::ProbeLoop", error.what(), true);
+        } catch (...) {
+            ReportSuppressedException("GraphicsAdapterService::ProbeLoop", nullptr, true);
         }
 
         lock.lock();
@@ -261,7 +283,7 @@ void GraphicsAdapterService::ProbeLoop() {
         }
 
         result.snapshot.id = work.id;
-        result.snapshot = MergeCapacityLocked(std::move(result.snapshot));
+        result.snapshot = MergeCapacityLocked(result.snapshot);
         m_completedProbeId = work.id;
         m_probeCv.notify_all();
         if (m_snapshot == result.snapshot) {
@@ -282,39 +304,34 @@ void GraphicsAdapterService::ProbeLoop() {
 
 GraphicsAdapterSnapshot GraphicsAdapterService::MergeCapacityLocked(
     GraphicsAdapterSnapshot candidate) noexcept {
-    if (!m_snapshot.HasDedicatedVideoMemory()) {
-        m_capacitySourceId = candidate.HasDedicatedVideoMemory()
-            ? candidate.id
-            : std::nullopt;
+    const auto& currentBytes = m_snapshot.dedicatedVideoMemoryBytes;
+    if (!currentBytes) {
+        m_capacitySourceId = candidate.HasDedicatedVideoMemory() ? candidate.id : std::nullopt;
         return candidate;
     }
 
-    if (!candidate.HasDedicatedVideoMemory()) {
-        candidate.dedicatedVideoMemoryBytes = m_snapshot.dedicatedVideoMemoryBytes;
+    const auto& candidateBytes = candidate.dedicatedVideoMemoryBytes;
+    if (!candidateBytes) {
+        candidate.dedicatedVideoMemoryBytes = currentBytes;
         return candidate;
     }
 
     const bool sameSource = candidate.id && candidate.id == m_capacitySourceId;
-    if (sameSource ||
-        *candidate.dedicatedVideoMemoryBytes >= *m_snapshot.dedicatedVideoMemoryBytes) {
+    if (sameSource || *candidateBytes >= *currentBytes) {
         m_capacitySourceId = candidate.id;
         return candidate;
     }
 
-    candidate.dedicatedVideoMemoryBytes = m_snapshot.dedicatedVideoMemoryBytes;
+    candidate.dedicatedVideoMemoryBytes = currentBytes;
     return candidate;
 }
 
 void GraphicsAdapterService::SetCapacitySourceLocked(
     const GraphicsAdapterSnapshot& snapshot) noexcept {
-    m_capacitySourceId = snapshot.HasDedicatedVideoMemory()
-        ? snapshot.id
-        : std::nullopt;
+    m_capacitySourceId = snapshot.HasDedicatedVideoMemory() ? snapshot.id : std::nullopt;
 }
 
-void GraphicsAdapterService::ApplyCandidate(
-    GraphicsAdapterSnapshot candidate,
-    bool force) {
+void GraphicsAdapterService::ApplyCandidate(GraphicsAdapterSnapshot candidate, bool force) {
     std::vector<std::shared_ptr<Subscriber>> subscribers;
     uint64_t sequence = 0;
     GraphicsAdapterSnapshot publication{};
@@ -323,7 +340,7 @@ void GraphicsAdapterService::ApplyCandidate(
         if (force) {
             SetCapacitySourceLocked(candidate);
         } else {
-            candidate = MergeCapacityLocked(std::move(candidate));
+            candidate = MergeCapacityLocked(candidate);
         }
         if (!force && m_snapshot == candidate) {
             return;
@@ -348,10 +365,10 @@ void GraphicsAdapterService::ApplyCandidate(
     }
 }
 
-void GraphicsAdapterService::Invoke(
-    const std::shared_ptr<Subscriber>& subscriber,
+void GraphicsAdapterService::Invoke(const std::shared_ptr<Subscriber>& subscriber,
     const GraphicsAdapterSnapshot& snapshot,
-    uint64_t sequence) {
+    uint64_t sequence,
+    bool allowLogger) {
     std::lock_guard invokeLock(subscriber->invokeMutex);
     Callback callback;
     {
@@ -367,9 +384,12 @@ void GraphicsAdapterService::Invoke(
 
     try {
         callback(snapshot);
-    } catch (...) {
+    } catch (const std::exception& error) {
         // A consumer must never unwind through a graphics callback or stop the
         // adapter worker.
+        ReportSuppressedException("GraphicsAdapterService::Invoke", error.what(), allowLogger);
+    } catch (...) {
+        ReportSuppressedException("GraphicsAdapterService::Invoke", nullptr, allowLogger);
     }
 
     {
@@ -399,8 +419,7 @@ GraphicsAdapterService::Subscription GraphicsAdapterService::Subscribe(Callback 
     return Subscription(this, std::move(subscriber));
 }
 
-void GraphicsAdapterService::Unsubscribe(
-    const std::shared_ptr<Subscriber>& subscriber) {
+void GraphicsAdapterService::Unsubscribe(const std::shared_ptr<Subscriber>& subscriber) {
     if (!subscriber) {
         return;
     }
@@ -420,10 +439,11 @@ GraphicsAdapterService::Subscription::~Subscription() {
 
 GraphicsAdapterService::Subscription::Subscription(Subscription&& other) noexcept
     : m_owner(std::exchange(other.m_owner, nullptr)),
-      m_subscriber(std::move(other.m_subscriber)) {}
+      m_subscriber(std::move(other.m_subscriber)) {
+}
 
-GraphicsAdapterService::Subscription&
-GraphicsAdapterService::Subscription::operator=(Subscription&& other) noexcept {
+GraphicsAdapterService::Subscription& GraphicsAdapterService::Subscription::operator=(
+    Subscription&& other) noexcept {
     if (this != &other) {
         Reset();
         m_owner = std::exchange(other.m_owner, nullptr);
@@ -432,9 +452,15 @@ GraphicsAdapterService::Subscription::operator=(Subscription&& other) noexcept {
     return *this;
 }
 
-void GraphicsAdapterService::Subscription::Reset() {
-    if (m_owner) {
-        m_owner->Unsubscribe(m_subscriber);
+void GraphicsAdapterService::Subscription::Reset() noexcept {
+    try {
+        if (m_owner) {
+            m_owner->Unsubscribe(m_subscriber);
+        }
+    } catch (const std::exception& error) {
+        ReportSuppressedException("GraphicsAdapterService::Subscription::Reset", error.what());
+    } catch (...) {
+        ReportSuppressedException("GraphicsAdapterService::Subscription::Reset", nullptr);
     }
     m_subscriber.reset();
     m_owner = nullptr;

@@ -5,9 +5,18 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
-#include <iomanip>
-#include <ranges>
+#include <cstdio>
+#include <ctime>
+#include <filesystem>
+#include <format>
+#include <ios>
+#include <mutex>
+#include <source_location>
+#include <string>
+#include <string_view>
+#include <system_error>
 #include <utility>
+#include <vector>
 
 namespace jst::core {
 
@@ -15,10 +24,14 @@ namespace {
 
 std::string_view LevelToString(LogLevel level) {
     switch (level) {
-        case LogLevel::Debug:   return "DEBUG";
-        case LogLevel::Info:    return "INFO";
-        case LogLevel::Warning: return "WARN";
-        case LogLevel::Error:   return "ERROR";
+    case LogLevel::Debug:
+        return "DEBUG";
+    case LogLevel::Info:
+        return "INFO";
+    case LogLevel::Warning:
+        return "WARN";
+    case LogLevel::Error:
+        return "ERROR";
     }
     std::unreachable();
 }
@@ -26,18 +39,21 @@ std::string_view LevelToString(LogLevel level) {
 std::string FormatTimestamp() {
     const auto now = std::chrono::system_clock::now();
     const auto time_t_now = std::chrono::system_clock::to_time_t(now);
-    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                        now.time_since_epoch()) % 1000;
+    const auto ms =
+        std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()) % 1000;
     std::tm timeinfo{};
     if (localtime_s(&timeinfo, &time_t_now) != 0) {
         // Fallback: self-diagnosing string so 00:00:00.000 never appears as a
         // silent failure mode. Reports raw ms-since-epoch instead.
-        const auto epochMs = std::chrono::duration_cast<std::chrono::milliseconds>(
-                                 now.time_since_epoch()).count();
+        const auto epochMs =
+            std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
         return std::format("epoch:{}", epochMs);
     }
     return std::format("{:02}:{:02}:{:02}.{:03}",
-                       timeinfo.tm_hour, timeinfo.tm_min, timeinfo.tm_sec, ms.count());
+        timeinfo.tm_hour,
+        timeinfo.tm_min,
+        timeinfo.tm_sec,
+        ms.count());
 }
 
 std::string FormatLocation(std::source_location loc) {
@@ -56,10 +72,14 @@ bool IEqual(std::string_view a, std::string_view b) {
 } // anonymous namespace
 
 LogLevel ParseLogLevel(std::string_view text, LogLevel fallback) noexcept {
-    if (IEqual(text, "debug")) return LogLevel::Debug;
-    if (IEqual(text, "info"))  return LogLevel::Info;
-    if (IEqual(text, "warn") || IEqual(text, "warning")) return LogLevel::Warning;
-    if (IEqual(text, "error") || IEqual(text, "err"))    return LogLevel::Error;
+    if (IEqual(text, "debug"))
+        return LogLevel::Debug;
+    if (IEqual(text, "info"))
+        return LogLevel::Info;
+    if (IEqual(text, "warn") || IEqual(text, "warning"))
+        return LogLevel::Warning;
+    if (IEqual(text, "error") || IEqual(text, "err"))
+        return LogLevel::Error;
     return fallback;
 }
 
@@ -145,14 +165,19 @@ void Logger::Shutdown() {
 }
 
 void Logger::Log(LogLevel level, std::string_view message, std::source_location location) {
+    (void)TryLog(level, message, location);
+}
+
+bool Logger::TryLog(LogLevel level, std::string_view message, std::source_location location) {
     std::lock_guard lock(m_mutex);
-    if (!m_active) return;
+    if (!m_active)
+        return false;
 
     const auto line = std::format("[{}] {:>5} | [{}] {}\n",
-                                  FormatTimestamp(),
-                                  LevelToString(level),
-                                  FormatLocation(location),
-                                  message);
+        FormatTimestamp(),
+        LevelToString(level),
+        FormatLocation(location),
+        message);
 
     ::OutputDebugStringA(line.c_str());
 
@@ -173,10 +198,15 @@ void Logger::Log(LogLevel level, std::string_view message, std::source_location 
         m_ringBuffer.pop_front();
     }
     m_ringBuffer.push_back(line);
+    return true;
 }
 
-void Logger::LogV(LogLevel level, std::string_view fmt, std::format_args args, std::source_location location) {
-    if (m_minLevel > level) return;
+void Logger::LogV(LogLevel level,
+    std::string_view fmt,
+    std::format_args args,
+    std::source_location location) {
+    if (m_minLevel.load(std::memory_order_relaxed) > level)
+        return;
     Log(level, std::vformat(fmt, args), location);
 }
 
@@ -212,6 +242,38 @@ std::string Logger::DumpRecentEntries() const {
 std::vector<std::string> Logger::GetRecentEntries() const {
     std::lock_guard lock(m_mutex);
     return {m_ringBuffer.begin(), m_ringBuffer.end()};
+}
+
+void ReportSuppressedException(std::string_view context,
+    const char* message,
+    bool allowLogger,
+    std::source_location location) noexcept {
+    const char* detail = (message && message[0] != '\0') ? message : "unknown exception";
+    if (allowLogger) {
+        bool logged = false;
+        try {
+            logged = Logger::Instance().TryLog(LogLevel::Error,
+                std::format("{}: {}", context, detail),
+                location);
+        } catch (...) {
+            logged = false;
+        }
+        if (logged) {
+            return;
+        }
+    }
+
+    const std::string_view scope = context.empty() ? std::string_view{"unknown"} : context;
+    char buffer[512];
+    const int written = std::snprintf(buffer,
+        sizeof(buffer),
+        "[JST] ERROR | [%.*s] %s\n",
+        static_cast<int>(std::min<size_t>(scope.size(), 128)),
+        scope.data(),
+        detail);
+    if (written > 0) {
+        ::OutputDebugStringA(buffer);
+    }
 }
 
 } // namespace jst::core
