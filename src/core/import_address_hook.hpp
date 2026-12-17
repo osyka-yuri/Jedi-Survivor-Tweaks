@@ -17,6 +17,7 @@ public:
     ImportAddressHook& operator=(const ImportAddressHook&) = delete;
 
     [[nodiscard]] bool Install(ImportAddressSlot slot) noexcept;
+
     [[nodiscard]] ULONG_PTR Original() const noexcept {
         return m_original.load(std::memory_order_acquire);
     }
@@ -28,8 +29,8 @@ public:
     }
 
 private:
-    [[nodiscard]] bool ReplaceSlot(
-        ULONG_PTR* slot, ULONG_PTR expected, ULONG_PTR replacement) const noexcept;
+    [[nodiscard]] bool
+    ReplaceSlot(ULONG_PTR* slot, ULONG_PTR expected, ULONG_PTR replacement) const noexcept;
 
     const ULONG_PTR m_observer = 0;
     std::atomic<ULONG_PTR> m_original{0};

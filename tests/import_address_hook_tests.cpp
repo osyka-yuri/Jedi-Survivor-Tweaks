@@ -1,4 +1,5 @@
 #include "core/import_address_hook.hpp"
+#include "core/pe_imports.hpp"
 #include "test_check.hpp"
 
 #include <atomic>
@@ -19,22 +20,20 @@ void TestImportAddressHook() {
                   .address = &slot,
                   .table = ImportAddressTableKind::Delay,
               }),
-              "delay IAT observer installs over the helper thunk");
-        Check(slot == observer && hook.Original() == delayThunk &&
-                  hook.AwaitingDelayResolution(),
-              "delay observer retains the helper until first resolution");
+            "delay IAT observer installs over the helper thunk");
+        Check(slot == observer && hook.Original() == delayThunk && hook.AwaitingDelayResolution(),
+            "delay observer retains the helper until first resolution");
 
         // Models __delayLoadHelper2 overwriting the IAT while the observer is
         // calling the original thunk.
         std::atomic_ref<ULONG_PTR>(slot).store(resolvedExport, std::memory_order_release);
         hook.CompleteCall();
         Check(slot == observer && hook.Original() == resolvedExport,
-              "resolved delay export is adopted and observer is restored");
-        Check(!hook.AwaitingDelayResolution(),
-              "delay restoration becomes a one-time transition");
+            "resolved delay export is adopted and observer is restored");
+        Check(!hook.AwaitingDelayResolution(), "delay restoration becomes a one-time transition");
         hook.CompleteCall();
         Check(slot == observer && hook.Original() == resolvedExport,
-              "completed delay restoration is idempotent");
+            "completed delay restoration is idempotent");
     }
 
     {
@@ -44,14 +43,14 @@ void TestImportAddressHook() {
                   .address = &slot,
                   .table = ImportAddressTableKind::Normal,
               }),
-              "normal IAT observer installs over resolved import");
+            "normal IAT observer installs over resolved import");
         Check(slot == observer && hook.Original() == resolvedExport &&
                   !hook.AwaitingDelayResolution(),
-              "normal imports do not enter delay-resolution state");
+            "normal imports do not enter delay-resolution state");
         Check(hook.Install(ImportAddressSlot{
                   .address = &slot,
                   .table = ImportAddressTableKind::Normal,
               }),
-              "normal IAT installation is idempotent");
+            "normal IAT installation is idempotent");
     }
 }

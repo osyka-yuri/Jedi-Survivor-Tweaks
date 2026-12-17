@@ -1,11 +1,18 @@
 #include "cvar_startup_reconciler.hpp"
 
+#include <atomic>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
 #include <utility>
 
 namespace jst::core {
 
-void CVarStartupReconciler::Track(
-    std::wstring_view name,
+void CVarStartupReconciler::Track(std::wstring_view name,
     std::wstring value,
     CVarValueKind kind,
     uint64_t generation) {
@@ -15,8 +22,7 @@ void CVarStartupReconciler::Track(
         Cancel(name);
         return;
     }
-    m_targets.insert_or_assign(
-        std::wstring(name),
+    m_targets.insert_or_assign(std::wstring(name),
         Target{
             .value = std::move(value),
             .kind = kind,
@@ -24,8 +30,7 @@ void CVarStartupReconciler::Track(
         });
 }
 
-size_t CVarStartupReconciler::Start(
-    std::chrono::steady_clock::time_point now,
+size_t CVarStartupReconciler::Start(std::chrono::steady_clock::time_point now,
     std::chrono::milliseconds duration,
     std::chrono::milliseconds interval) {
     m_started = true;
@@ -42,8 +47,7 @@ size_t CVarStartupReconciler::Start(
     return m_targets.size();
 }
 
-void CVarStartupReconciler::CaptureApplied(
-    std::wstring_view name,
+void CVarStartupReconciler::CaptureApplied(std::wstring_view name,
     uint64_t generation,
     std::optional<int32_t> valueWord) {
     const auto found = m_targets.find(name);
@@ -63,34 +67,28 @@ void CVarStartupReconciler::Cancel(std::wstring_view name) {
         return;
     }
     auto expected = CVarCorrectionPermitState::Eligible;
-    if (!found->second.permit->compare_exchange_strong(
-            expected,
+    if (!found->second.permit->compare_exchange_strong(expected,
             CVarCorrectionPermitState::CancelledBeforeInvoke,
             std::memory_order_acq_rel)) {
         expected = CVarCorrectionPermitState::Invoking;
-        (void)found->second.permit->compare_exchange_strong(
-            expected,
+        (void)found->second.permit->compare_exchange_strong(expected,
             CVarCorrectionPermitState::SupersededDuringInvoke,
             std::memory_order_acq_rel);
     }
     m_targets.erase(found);
 }
 
-bool CVarStartupReconciler::Cancel(
-    std::wstring_view name,
-    uint64_t generation) {
+bool CVarStartupReconciler::Cancel(std::wstring_view name, uint64_t generation) {
     const auto found = m_targets.find(name);
     if (found == m_targets.end() || found->second.generation != generation) {
         return false;
     }
     auto expected = CVarCorrectionPermitState::Eligible;
-    if (!found->second.permit->compare_exchange_strong(
-            expected,
+    if (!found->second.permit->compare_exchange_strong(expected,
             CVarCorrectionPermitState::CancelledBeforeInvoke,
             std::memory_order_acq_rel)) {
         expected = CVarCorrectionPermitState::Invoking;
-        (void)found->second.permit->compare_exchange_strong(
-            expected,
+        (void)found->second.permit->compare_exchange_strong(expected,
             CVarCorrectionPermitState::SupersededDuringInvoke,
             std::memory_order_acq_rel);
     }
@@ -107,8 +105,7 @@ void CVarStartupReconciler::Clear() noexcept {
     m_started = false;
 }
 
-CVarStartupEvaluation CVarStartupReconciler::Evaluate(
-    std::chrono::steady_clock::time_point now) {
+CVarStartupEvaluation CVarStartupReconciler::Evaluate(std::chrono::steady_clock::time_point now) {
     CVarStartupEvaluation evaluation;
     if (!m_deadline) {
         return evaluation;
@@ -142,16 +139,12 @@ CVarStartupEvaluation CVarStartupReconciler::Evaluate(
     return evaluation;
 }
 
-bool CVarStartupReconciler::IsCurrent(
-    std::wstring_view name,
-    uint64_t generation) const {
+bool CVarStartupReconciler::IsCurrent(std::wstring_view name, uint64_t generation) const {
     const auto found = m_targets.find(name);
-    return found != m_targets.end() &&
-        found->second.generation == generation;
+    return found != m_targets.end() && found->second.generation == generation;
 }
 
-bool CVarStartupReconciler::TryBeginCorrection(
-    std::wstring_view name,
+bool CVarStartupReconciler::TryBeginCorrection(std::wstring_view name,
     uint64_t generation,
     const std::shared_ptr<std::atomic<CVarCorrectionPermitState>>& permit) {
     const auto found = m_targets.find(name);
@@ -160,14 +153,12 @@ bool CVarStartupReconciler::TryBeginCorrection(
         return false;
     }
     auto expected = CVarCorrectionPermitState::Eligible;
-    return permit->compare_exchange_strong(
-        expected,
+    return permit->compare_exchange_strong(expected,
         CVarCorrectionPermitState::Invoking,
         std::memory_order_acq_rel);
 }
 
-bool CVarStartupReconciler::RecordCorrection(
-    std::wstring_view name,
+bool CVarStartupReconciler::RecordCorrection(std::wstring_view name,
     uint64_t generation,
     const std::shared_ptr<std::atomic<CVarCorrectionPermitState>>& permit,
     std::optional<int32_t> valueWord) {
@@ -177,8 +168,7 @@ bool CVarStartupReconciler::RecordCorrection(
         return false;
     }
     auto expected = CVarCorrectionPermitState::Invoking;
-    if (!permit->compare_exchange_strong(
-            expected,
+    if (!permit->compare_exchange_strong(expected,
             CVarCorrectionPermitState::Complete,
             std::memory_order_acq_rel)) {
         return false;

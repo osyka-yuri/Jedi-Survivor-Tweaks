@@ -1,4 +1,6 @@
 #include "hook_context.hpp"
+#include <cstddef>
+#include <utility>
 
 namespace {
 constexpr std::size_t kSlotCount = std::to_underlying(jst::hooks::Slot::Count);

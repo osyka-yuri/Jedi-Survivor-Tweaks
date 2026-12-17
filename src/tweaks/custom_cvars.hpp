@@ -9,23 +9,19 @@ namespace jst::tweaks {
 
 class CustomCVarsTweak final : public ITweak {
 public:
-    [[nodiscard]] std::string_view Name() const noexcept override {
-        return "CVars";
-    }
+    [[nodiscard]] std::string_view Name() const noexcept override { return "CVars"; }
+
     [[nodiscard]] std::string_view Description() const noexcept override {
         return "Applies custom numeric Unreal Engine Console Variable values.";
     }
-    [[nodiscard]] bool IsEnabledByDefault() const noexcept override {
-        return true;
-    }
+
+    [[nodiscard]] bool IsEnabledByDefault() const noexcept override { return true; }
 
     [[nodiscard]] std::expected<TweakActivation, std::string> Configure(
         const jst::core::Config& config) override;
-    [[nodiscard]] std::expected<void, std::string> Prepare(
-        jst::core::HookEngine& hooks) override;
+    [[nodiscard]] std::expected<void, std::string> Prepare(jst::core::HookEngine& hooks) override;
     void Shutdown() override;
-    [[nodiscard]] std::optional<TweakRuntimeStatus> RuntimeStatus()
-        const override;
+    [[nodiscard]] std::optional<TweakRuntimeStatus> RuntimeStatus() const override;
 
 private:
     struct Entry {

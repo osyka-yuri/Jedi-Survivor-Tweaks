@@ -13,7 +13,7 @@
 namespace jst::core {
 class HookEngine;
 class Config;
-}
+} // namespace jst::core
 
 namespace jst::tweaks {
 
@@ -41,14 +41,13 @@ public:
     TweakManager(TweakManager&&) = delete;
     TweakManager& operator=(TweakManager&&) = delete;
 
-    [[nodiscard]] std::expected<void, std::string> Prepare(
-        core::HookEngine& hooks,
+    [[nodiscard]] std::expected<void, std::string> Prepare(core::HookEngine& hooks,
         const core::Config& config);
     void FinalizeResolution(core::HookEngine& hooks);
     [[nodiscard]] size_t FinalizeInstallation(core::HookEngine& hooks);
     void Shutdown();
 
-    template<typename T, typename... Args>
+    template <typename T, typename... Args>
     bool RegisterTweak(Args&&... args) {
         static_assert(std::is_base_of_v<ITweak, T>);
         if (m_started) {
@@ -57,9 +56,8 @@ public:
         }
         auto tweak = std::make_unique<T>(std::forward<Args>(args)...);
         const std::string_view name = tweak->Name();
-        if (std::ranges::any_of(m_entries, [name](const Entry& entry) {
-                return entry.tweak->Name() == name;
-            })) {
+        if (std::ranges::any_of(m_entries,
+                [name](const Entry& entry) { return entry.tweak->Name() == name; })) {
             JST_LOG_WARNING("Tweak '{}' already registered.", name);
             return false;
         }
@@ -67,15 +65,10 @@ public:
         return true;
     }
 
-    [[nodiscard]] size_t GetTweakCount() const noexcept {
-        return m_entries.size();
-    }
+    [[nodiscard]] size_t GetTweakCount() const noexcept { return m_entries.size(); }
 
-    void IterateTweaks(
-        const std::function<void(ITweak&, const TweakStatus&)>& visitor);
-    void IterateTweaks(
-        const std::function<void(const ITweak&, const TweakStatus&)>& visitor)
-        const;
+    void IterateTweaks(const std::function<void(ITweak&, const TweakStatus&)>& visitor);
+    void IterateTweaks(const std::function<void(const ITweak&, const TweakStatus&)>& visitor) const;
 
 private:
     struct Entry {

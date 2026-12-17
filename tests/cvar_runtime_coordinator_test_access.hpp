@@ -1,7 +1,7 @@
 #pragma once
 
 #if !defined(JST_UNIT_TESTS)
-#error "cvar_runtime_coordinator_test_access.hpp is test-only"
+#    error "cvar_runtime_coordinator_test_access.hpp is test-only"
 #endif
 
 #include "core/cvar_runtime_coordinator.hpp"
@@ -11,8 +11,7 @@ namespace jst::core {
 
 class CVarRuntimeCoordinatorTestAccess final {
 public:
-    static void PublishRegisteredHooks(
-        CVarRuntimeCoordinator& coordinator,
+    static void PublishRegisteredHooks(CVarRuntimeCoordinator& coordinator,
         bool dispatcherRegistered) {
         (void)CVarSystem::Instance().Start();
         coordinator.m_started = true;
@@ -20,8 +19,7 @@ public:
         coordinator.m_dispatcherRegistered = dispatcherRegistered;
     }
 
-    [[nodiscard]] static bool HasRegisteredHooks(
-        const CVarRuntimeCoordinator& coordinator) {
+    [[nodiscard]] static bool HasRegisteredHooks(const CVarRuntimeCoordinator& coordinator) {
         return coordinator.m_dispatcherRegistered;
     }
 };

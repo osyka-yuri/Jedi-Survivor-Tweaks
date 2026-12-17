@@ -14,11 +14,11 @@ class DetourGate;
 // Error model (used by HookEngine, instruction relocation, gateway, etc.)
 // -----------------------------------------------------------------------------
 enum class HookContinuation {
-    Resume,          // After detour, execution resumes at the instruction immediately
-                     // after the overwritten bytes at the original site.
-    ReplayOriginal,  // The overwritten instructions are relocated (with RIP fixups)
-                     // into the gateway; the detour returns into that copy so original
-                     // side-effects and any following control flow see the same bytes.
+    Resume,         // After detour, execution resumes at the instruction immediately
+                    // after the overwritten bytes at the original site.
+    ReplayOriginal, // The overwritten instructions are relocated (with RIP fixups)
+                    // into the gateway; the detour returns into that copy so original
+                    // side-effects and any following control flow see the same bytes.
 };
 
 enum class HookErrorCode {
@@ -40,9 +40,8 @@ struct HookError {
     std::string message;
 };
 
-[[nodiscard]] inline HookError MakeError(HookErrorCode code,
-                                         std::string_view site,
-                                         std::string message) {
+[[nodiscard]] inline HookError
+MakeError(HookErrorCode code, std::string_view site, std::string message) {
     return HookError{code, std::string(site), std::move(message)};
 }
 
@@ -79,14 +78,15 @@ public:
     [[nodiscard]] uintptr_t Address() const noexcept {
         return reinterpret_cast<uintptr_t>(m_memory);
     }
+
     [[nodiscard]] std::span<std::byte> Bytes() const noexcept {
         return m_memory ? std::span<std::byte>(m_memory, m_size) : std::span<std::byte>{};
     }
+
     [[nodiscard]] bool Valid() const noexcept { return m_memory != nullptr; }
 
 private:
-    ExecutableMemory(std::byte* memory, size_t size) noexcept
-        : m_memory(memory), m_size(size) {}
+    ExecutableMemory(std::byte* memory, size_t size) noexcept : m_memory(memory), m_size(size) {}
 
     std::byte* m_memory = nullptr;
     size_t m_size = 0;

@@ -42,8 +42,7 @@ struct RuntimeEditResult {
     std::string diagnostic;
 
     [[nodiscard]] bool ShouldPersist() const noexcept {
-        return state == RuntimeEditState::Applied ||
-            state == RuntimeEditState::Queued;
+        return state == RuntimeEditState::Applied || state == RuntimeEditState::Queued;
     }
 };
 
@@ -73,8 +72,7 @@ struct SliderFloatControl {
     std::string_view tooltip;
 };
 
-[[nodiscard]] inline SliderFloatControl MakeSliderFloatControl(
-    FloatSliderSpec spec,
+[[nodiscard]] inline SliderFloatControl MakeSliderFloatControl(FloatSliderSpec spec,
     float current,
     std::function<RuntimeEditResult(float)> apply,
     std::string_view label,
@@ -87,16 +85,17 @@ struct SliderFloatControl {
         .spec = spec,
         .current = LoadSliderValue(current, spec),
         .apply = std::move(apply),
-        .persistence = ControlPersistence{
-            .section = configSection,
-            .key = configKey,
-        },
+        .persistence =
+            ControlPersistence{
+                .section = configSection,
+                .key = configKey,
+            },
         .tooltip = tooltip,
     };
 }
 
-[[nodiscard]] inline RuntimeEditResult TryCommitSliderEdit(
-    SliderFloatControl& control, float rawValue, float persistedBaseline) {
+[[nodiscard]] inline RuntimeEditResult
+TryCommitSliderEdit(SliderFloatControl& control, float rawValue, float persistedBaseline) {
     const float normalized = NormalizeFloatSlider(rawValue, control.spec);
     if (SliderValuesNearlyEqual(normalized, persistedBaseline)) {
         control.current = persistedBaseline;
@@ -107,8 +106,7 @@ struct SliderFloatControl {
     return result;
 }
 
-inline void RestoreSliderBaseline(
-    SliderFloatControl& control, float persistedBaseline) noexcept {
+inline void RestoreSliderBaseline(SliderFloatControl& control, float persistedBaseline) noexcept {
     control.current = persistedBaseline;
 }
 
@@ -130,11 +128,8 @@ struct LabelControl {
 using RuntimeControl = std::variant<SliderFloatControl, CheckboxControl, LabelControl>;
 
 void PersistControl(const RuntimeControl& control, jst::core::Config& config);
-[[nodiscard]] bool ResetControlToDefault(
-    RuntimeControl& control, jst::core::Config& config);
-[[nodiscard]] bool ResetTweakControls(
-    ITweak& tweak,
-    std::vector<RuntimeControl>& controls,
-    jst::core::Config& config);
+[[nodiscard]] bool ResetControlToDefault(RuntimeControl& control, jst::core::Config& config);
+[[nodiscard]] bool
+ResetTweakControls(ITweak& tweak, std::vector<RuntimeControl>& controls, jst::core::Config& config);
 
 } // namespace jst::tweaks

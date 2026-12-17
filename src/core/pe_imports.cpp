@@ -1,9 +1,13 @@
 #include "pe_imports.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <optional>
+#include <span>
+#include <string_view>
 
 namespace jst::core {
 
@@ -23,8 +27,7 @@ namespace {
     while (cursor < end) {
         MEMORY_BASIC_INFORMATION memory{};
         if (VirtualQuery(reinterpret_cast<const void*>(cursor), &memory, sizeof(memory)) == 0 ||
-            memory.State != MEM_COMMIT ||
-            (memory.Protect & (PAGE_GUARD | PAGE_NOACCESS)) != 0) {
+            memory.State != MEM_COMMIT || (memory.Protect & (PAGE_GUARD | PAGE_NOACCESS)) != 0) {
             return false;
         }
         const auto regionBegin = reinterpret_cast<uintptr_t>(memory.BaseAddress);
@@ -53,9 +56,8 @@ public:
         if (reinterpret_cast<uintptr_t>(address) % alignof(T) != 0) {
             return nullptr;
         }
-        return RangeIsReadable(address, count * sizeof(T))
-            ? reinterpret_cast<T*>(address)
-            : nullptr;
+        return RangeIsReadable(address, count * sizeof(T)) ? reinterpret_cast<T*>(address)
+                                                           : nullptr;
     }
 
     [[nodiscard]] bool StringEquals(uint32_t rva, std::string_view expected) const noexcept {
@@ -70,8 +72,8 @@ public:
                text[expected.size()] == '\0';
     }
 
-    [[nodiscard]] bool StringEqualsIgnoreCaseAscii(
-        uint32_t rva, std::string_view expected) const noexcept {
+    [[nodiscard]] bool StringEqualsIgnoreCaseAscii(uint32_t rva,
+        std::string_view expected) const noexcept {
         if (rva >= m_image.size() || expected.size() >= m_image.size() - rva) {
             return false;
         }
@@ -82,8 +84,8 @@ public:
         for (size_t index = 0; index < expected.size(); ++index) {
             const auto fold = [](unsigned char value) noexcept {
                 return value >= 'A' && value <= 'Z'
-                    ? static_cast<unsigned char>(value + ('a' - 'A'))
-                    : value;
+                           ? static_cast<unsigned char>(value + ('a' - 'A'))
+                           : value;
             };
             if (fold(static_cast<unsigned char>(text[index])) !=
                 fold(static_cast<unsigned char>(expected[index]))) {
@@ -101,21 +103,18 @@ private:
     std::span<std::byte> m_image;
 };
 
-[[nodiscard]] bool DirectoryIsUsable(
-    const ImageView& image,
+[[nodiscard]] bool DirectoryIsUsable(const ImageView& image,
     const IMAGE_DATA_DIRECTORY& directory,
     size_t elementSize) noexcept {
     return directory.VirtualAddress != 0 && directory.Size >= elementSize &&
            image.RemainingElements(directory.VirtualAddress, elementSize) != 0;
 }
 
-[[nodiscard]] ULONG_PTR* FindInThunkTable(
-    const ImageView& image,
+[[nodiscard]] ULONG_PTR* FindInThunkTable(const ImageView& image,
     uint32_t namesRva,
     uint32_t addressesRva,
     std::string_view functionName) noexcept {
-    const size_t count = std::min(
-        image.RemainingElements(namesRva, sizeof(IMAGE_THUNK_DATA64)),
+    const size_t count = std::min(image.RemainingElements(namesRva, sizeof(IMAGE_THUNK_DATA64)),
         image.RemainingElements(addressesRva, sizeof(IMAGE_THUNK_DATA64)));
     auto* names = image.At<IMAGE_THUNK_DATA64>(namesRva, count);
     auto* addresses = image.At<IMAGE_THUNK_DATA64>(addressesRva, count);
@@ -148,8 +147,7 @@ private:
     return nullptr;
 }
 
-[[nodiscard]] ULONG_PTR* FindNormalImport(
-    const ImageView& image,
+[[nodiscard]] ULONG_PTR* FindNormalImport(const ImageView& image,
     const IMAGE_DATA_DIRECTORY& directory,
     std::string_view moduleName,
     std::string_view functionName) noexcept {
@@ -158,8 +156,8 @@ private:
     }
 
     const size_t directoryCount = directory.Size / sizeof(IMAGE_IMPORT_DESCRIPTOR);
-    const size_t imageCount = image.RemainingElements(
-        directory.VirtualAddress, sizeof(IMAGE_IMPORT_DESCRIPTOR));
+    const size_t imageCount =
+        image.RemainingElements(directory.VirtualAddress, sizeof(IMAGE_IMPORT_DESCRIPTOR));
     const size_t count = std::min(directoryCount, imageCount);
     auto* descriptors = image.At<IMAGE_IMPORT_DESCRIPTOR>(directory.VirtualAddress, count);
     if (!descriptors) {
@@ -175,16 +173,17 @@ private:
             !image.StringEqualsIgnoreCaseAscii(descriptor.Name, moduleName)) {
             continue;
         }
-        if (auto* slot = FindInThunkTable(
-                image, descriptor.OriginalFirstThunk, descriptor.FirstThunk, functionName)) {
+        if (auto* slot = FindInThunkTable(image,
+                descriptor.OriginalFirstThunk,
+                descriptor.FirstThunk,
+                functionName)) {
             return slot;
         }
     }
     return nullptr;
 }
 
-[[nodiscard]] ULONG_PTR* FindDelayImport(
-    const ImageView& image,
+[[nodiscard]] ULONG_PTR* FindDelayImport(const ImageView& image,
     const IMAGE_DATA_DIRECTORY& directory,
     std::string_view moduleName,
     std::string_view functionName) noexcept {
@@ -193,8 +192,8 @@ private:
     }
 
     const size_t directoryCount = directory.Size / sizeof(IMAGE_DELAYLOAD_DESCRIPTOR);
-    const size_t imageCount = image.RemainingElements(
-        directory.VirtualAddress, sizeof(IMAGE_DELAYLOAD_DESCRIPTOR));
+    const size_t imageCount =
+        image.RemainingElements(directory.VirtualAddress, sizeof(IMAGE_DELAYLOAD_DESCRIPTOR));
     const size_t count = std::min(directoryCount, imageCount);
     auto* descriptors = image.At<IMAGE_DELAYLOAD_DESCRIPTOR>(directory.VirtualAddress, count);
     if (!descriptors) {
@@ -206,14 +205,12 @@ private:
         if (descriptor.DllNameRVA == 0) {
             break;
         }
-        if (descriptor.Attributes.RvaBased == 0 ||
-            descriptor.ImportNameTableRVA == 0 ||
+        if (descriptor.Attributes.RvaBased == 0 || descriptor.ImportNameTableRVA == 0 ||
             descriptor.ImportAddressTableRVA == 0 ||
             !image.StringEqualsIgnoreCaseAscii(descriptor.DllNameRVA, moduleName)) {
             continue;
         }
-        if (auto* slot = FindInThunkTable(
-                image,
+        if (auto* slot = FindInThunkTable(image,
                 descriptor.ImportNameTableRVA,
                 descriptor.ImportAddressTableRVA,
                 functionName)) {
@@ -225,8 +222,7 @@ private:
 
 } // namespace
 
-std::optional<ImportAddressSlot> FindNamedImportAddressSlot(
-    std::span<std::byte> image,
+std::optional<ImportAddressSlot> FindNamedImportAddressSlot(std::span<std::byte> image,
     const IMAGE_DATA_DIRECTORY& normalImports,
     const IMAGE_DATA_DIRECTORY& delayImports,
     std::string_view moduleName,

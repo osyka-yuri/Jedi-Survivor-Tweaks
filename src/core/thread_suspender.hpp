@@ -1,6 +1,7 @@
 #pragma once
 
 #include <windows.h>
+
 #include <tlhelp32.h>
 
 #include <cstddef>
@@ -30,8 +31,7 @@ public:
                     continue;
                 }
 
-                HANDLE thread =
-                    OpenThread(THREAD_SUSPEND_RESUME, FALSE, entry.th32ThreadID);
+                HANDLE thread = OpenThread(THREAD_SUSPEND_RESUME, FALSE, entry.th32ThreadID);
                 if (thread && SuspendThread(thread) != std::numeric_limits<DWORD>::max()) {
                     m_threads.push_back(thread);
                 } else if (thread) {

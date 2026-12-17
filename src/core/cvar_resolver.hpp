@@ -19,15 +19,11 @@ struct ResolvedCVar {
     CVarReadLayout readLayout{};
 };
 
-[[nodiscard]] bool ValidateResolvedCVar(
-    const ResolvedCVar& resolved) noexcept;
-[[nodiscard]] uintptr_t ResolveCVarReadAddress(
-    const ResolvedCVar& resolved) noexcept;
+[[nodiscard]] bool ValidateResolvedCVar(const ResolvedCVar& resolved) noexcept;
+[[nodiscard]] uintptr_t ResolveCVarReadAddress(const ResolvedCVar& resolved) noexcept;
 
 // Attempts to resolve a CVar from dynamic scan results (.rdata string references).
-[[nodiscard]] std::optional<ResolvedCVar> ResolveFromScan(
-    const ScanEntry& scan,
-    const ModuleInfo& mod,
-    const CVarOverride* override);
+[[nodiscard]] std::optional<ResolvedCVar>
+ResolveFromScan(const ScanEntry& scan, const ModuleInfo& mod, const CVarOverride* override);
 
 } // namespace jst::core

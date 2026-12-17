@@ -9,7 +9,7 @@
 #include "main_app.hpp"
 
 namespace {
-    HMODULE g_hModule = nullptr;
+HMODULE g_hModule = nullptr;
 } // anonymous namespace
 
 extern "C" __declspec(dllexport) void InitializeASI() {

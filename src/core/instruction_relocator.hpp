@@ -24,21 +24,19 @@ namespace jst::core::detail {
 //
 // All functions are pure with respect to the provided byte span and addresses.
 // -----------------------------------------------------------------------------
-[[nodiscard]] std::expected<size_t, HookError>
-MeasureInstructionWindow(std::span<const std::byte> code,
-                         size_t minimumLength,
-                         std::string_view site = {});
+[[nodiscard]] std::expected<size_t, HookError> MeasureInstructionWindow(
+    std::span<const std::byte> code,
+    size_t minimumLength,
+    std::string_view site = {});
 
 [[nodiscard]] std::expected<int32_t, HookError>
-CalculateRel32(uintptr_t instructionEnd,
-               uintptr_t target,
-               std::string_view site = {});
+CalculateRel32(uintptr_t instructionEnd, uintptr_t target, std::string_view site = {});
 
-[[nodiscard]] std::expected<std::vector<std::byte>, HookError>
-RelocateInstructions(std::span<const std::byte> code,
-                     uintptr_t oldAddress,
-                     uintptr_t newAddress,
-                     size_t outputCapacity,
-                     std::string_view site = {});
+[[nodiscard]] std::expected<std::vector<std::byte>, HookError> RelocateInstructions(
+    std::span<const std::byte> code,
+    uintptr_t oldAddress,
+    uintptr_t newAddress,
+    size_t outputCapacity,
+    std::string_view site = {});
 
 } // namespace jst::core::detail

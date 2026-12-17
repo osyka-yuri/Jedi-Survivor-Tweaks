@@ -1,21 +1,20 @@
 #include "cvar_runtime_status.hpp"
+#include "core/cvar_system.hpp"
+#include "runtime_control.hpp"
+#include "tweak.hpp"
+#include <span>
 
 namespace jst::tweaks {
 
-RuntimeEditResult CVarEditResult(
-    const jst::core::CVarQueueResult& result) {
+RuntimeEditResult CVarEditResult(const jst::core::CVarQueueResult& result) {
     const auto snapshot = result.ticket.Snapshot();
-    if (!result.Accepted() ||
-        snapshot.state == jst::core::CVarCommandState::Failed) {
+    if (!result.Accepted() || snapshot.state == jst::core::CVarCommandState::Failed) {
         return RejectedEdit(snapshot.diagnostic);
     }
-    return snapshot.state == jst::core::CVarCommandState::Applied
-        ? AppliedEdit()
-        : QueuedEdit();
+    return snapshot.state == jst::core::CVarCommandState::Applied ? AppliedEdit() : QueuedEdit();
 }
 
-TweakRuntimeStatus CVarTicketStatus(
-    const jst::core::CVarCommandTicket& ticket,
+TweakRuntimeStatus CVarTicketStatus(const jst::core::CVarCommandTicket& ticket,
     TweakRuntimeState settledState) {
     if (!ticket) {
         return TweakRuntimeStatus{.state = settledState};
@@ -37,8 +36,7 @@ TweakRuntimeStatus CVarTicketStatus(
     return TweakRuntimeStatus{.state = settledState};
 }
 
-TweakRuntimeStatus CVarTicketsStatus(
-    std::span<const jst::core::CVarCommandTicket> tickets,
+TweakRuntimeStatus CVarTicketsStatus(std::span<const jst::core::CVarCommandTicket> tickets,
     TweakRuntimeState emptyState) {
     bool hasTicket = false;
     bool pending = false;
@@ -54,8 +52,7 @@ TweakRuntimeStatus CVarTicketsStatus(
                 .message = snapshot.diagnostic,
             };
         }
-        pending = pending ||
-            snapshot.state == jst::core::CVarCommandState::Pending;
+        pending = pending || snapshot.state == jst::core::CVarCommandState::Pending;
     }
     if (pending) {
         return TweakRuntimeStatus{.state = TweakRuntimeState::Pending};

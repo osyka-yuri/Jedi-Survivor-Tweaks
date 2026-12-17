@@ -19,8 +19,8 @@ public:
     StreamingPoolFix(StreamingPoolFix&&) = delete;
     StreamingPoolFix& operator=(StreamingPoolFix&&) = delete;
 
-    [[nodiscard]] std::expected<void, std::string>
-    FinalizeInstallation(jst::core::HookEngine& hooks) override;
+    [[nodiscard]] std::expected<void, std::string> FinalizeInstallation(
+        jst::core::HookEngine& hooks) override;
     void Shutdown() override;
     [[nodiscard]] std::vector<RuntimeControl> GetRuntimeControls() override;
     [[nodiscard]] RuntimeControlResetResult ResetRuntimeControls(
@@ -33,8 +33,7 @@ private:
     void ApplySetting();
     [[nodiscard]] bool ReadAutomaticPoolSize(uint64_t generation);
     void WritePoolSizeGb(jst::core::Config& config) const;
-    void OnGraphicsAdapterChanged(
-        const jst::core::GraphicsAdapterSnapshot& snapshot);
+    void OnGraphicsAdapterChanged(const jst::core::GraphicsAdapterSnapshot& snapshot);
     void LogPolicy(const StreamingPoolSnapshot& snapshot) const;
     [[nodiscard]] RuntimeControl MakeAutoCheckbox(std::string_view section);
     [[nodiscard]] RuntimeControl MakeManualSlider(std::string_view section);

@@ -40,8 +40,7 @@ struct StreamingPoolAutoReadResult {
     std::string diagnostic;
 };
 
-[[nodiscard]] std::string FormatStreamingPoolStatus(
-    const StreamingPoolSnapshot& snapshot);
+[[nodiscard]] std::string FormatStreamingPoolStatus(const StreamingPoolSnapshot& snapshot);
 
 class StreamingPoolController final {
 public:
@@ -51,8 +50,7 @@ public:
     [[nodiscard]] bool UpdatePolicy(PoolSizePolicy policy);
 
     void ArmAuto(uint64_t generation);
-    [[nodiscard]] StreamingPoolAutoReadResult CompleteAutoRead(
-        uint64_t generation,
+    [[nodiscard]] StreamingPoolAutoReadResult CompleteAutoRead(uint64_t generation,
         std::expected<int32_t, std::string> enginePoolMb);
     void ArmManual(uint64_t generation, float requestedPoolSizeGb);
 

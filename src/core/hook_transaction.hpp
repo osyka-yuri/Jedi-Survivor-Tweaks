@@ -16,11 +16,10 @@ namespace detail {
 // allocation + type erasure at install time and to get clean stack traces.
 struct HookTransactionStep {
     std::string_view site;
-    Hook* hook;   // non-owning; must outlive the step vector
+    Hook* hook; // non-owning; must outlive the step vector
 };
 
-[[nodiscard]] std::vector<HookError>
-RunHookTransaction(std::span<const HookTransactionStep> steps);
+[[nodiscard]] std::vector<HookError> RunHookTransaction(std::span<const HookTransactionStep> steps);
 
 } // namespace detail
 } // namespace jst::core

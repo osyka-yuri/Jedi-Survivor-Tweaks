@@ -8,8 +8,8 @@
 #include <wrl/client.h>
 
 #include <algorithm>
-#include <atomic>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <span>
 
@@ -17,19 +17,16 @@ namespace jst::core {
 
 namespace {
 
-using D3D12CreateDeviceFn = HRESULT (WINAPI*)(IUnknown*, D3D_FEATURE_LEVEL, REFIID, void**);
+using D3D12CreateDeviceFn = HRESULT(WINAPI*)(IUnknown*, D3D_FEATURE_LEVEL, REFIID, void**);
 
-HRESULT WINAPI ObservedD3D12CreateDevice(
-    IUnknown* adapter,
+HRESULT WINAPI ObservedD3D12CreateDevice(IUnknown* adapter,
     D3D_FEATURE_LEVEL minimumFeatureLevel,
     REFIID riid,
     void** device);
 
-ImportAddressHook g_createDeviceHook{
-    reinterpret_cast<ULONG_PTR>(&ObservedD3D12CreateDevice)};
+ImportAddressHook g_createDeviceHook{reinterpret_cast<ULONG_PTR>(&ObservedD3D12CreateDevice)};
 
-[[nodiscard]] bool RangeBelongsToImage(
-    const std::byte* imageBase,
+[[nodiscard]] bool RangeBelongsToImage(const std::byte* imageBase,
     const void* address,
     size_t size,
     bool requireReadable = false) noexcept {
@@ -46,9 +43,8 @@ ImportAddressHook g_createDeviceHook{
         MEMORY_BASIC_INFORMATION memory{};
         if (VirtualQuery(reinterpret_cast<const void*>(cursor), &memory, sizeof(memory)) == 0 ||
             memory.AllocationBase != imageBase ||
-            (requireReadable &&
-             (memory.State != MEM_COMMIT ||
-              (memory.Protect & (PAGE_GUARD | PAGE_NOACCESS)) != 0))) {
+            (requireReadable && (memory.State != MEM_COMMIT ||
+                                    (memory.Protect & (PAGE_GUARD | PAGE_NOACCESS)) != 0))) {
             return false;
         }
         const auto regionBegin = reinterpret_cast<uintptr_t>(memory.BaseAddress);
@@ -71,13 +67,11 @@ ImportAddressHook g_createDeviceHook{
     };
 }
 
-HRESULT WINAPI ObservedD3D12CreateDevice(
-    IUnknown* adapter,
+HRESULT WINAPI ObservedD3D12CreateDevice(IUnknown* adapter,
     D3D_FEATURE_LEVEL minimumFeatureLevel,
     REFIID riid,
     void** device) {
-    const auto original = reinterpret_cast<D3D12CreateDeviceFn>(
-        g_createDeviceHook.Original());
+    const auto original = reinterpret_cast<D3D12CreateDeviceFn>(g_createDeviceHook.Original());
     if (!original) {
         return E_FAIL;
     }
@@ -103,8 +97,7 @@ HRESULT WINAPI ObservedD3D12CreateDevice(
 
 bool InstallD3D12DeviceObserverEarly() noexcept {
     auto* imageBase = reinterpret_cast<std::byte*>(GetModuleHandleW(nullptr));
-    if (!RangeBelongsToImage(
-            imageBase, imageBase, sizeof(IMAGE_DOS_HEADER), true)) {
+    if (!RangeBelongsToImage(imageBase, imageBase, sizeof(IMAGE_DOS_HEADER), true)) {
         return false;
     }
 
@@ -117,10 +110,8 @@ bool InstallD3D12DeviceObserverEarly() noexcept {
     if (ntOffset > std::numeric_limits<uintptr_t>::max() - imageAddress) {
         return false;
     }
-    const auto ntAddress = reinterpret_cast<const void*>(
-        imageAddress + ntOffset);
-    if (!RangeBelongsToImage(
-            imageBase, ntAddress, sizeof(IMAGE_NT_HEADERS64), true)) {
+    const auto ntAddress = reinterpret_cast<const void*>(imageAddress + ntOffset);
+    if (!RangeBelongsToImage(imageBase, ntAddress, sizeof(IMAGE_NT_HEADERS64), true)) {
         return false;
     }
     const auto* nt = static_cast<const IMAGE_NT_HEADERS64*>(ntAddress);
@@ -135,16 +126,14 @@ bool InstallD3D12DeviceObserverEarly() noexcept {
 
     const std::span image(imageBase, nt->OptionalHeader.SizeOfImage);
     const auto& directories = nt->OptionalHeader.DataDirectory;
-    const auto normalImports =
-        nt->OptionalHeader.NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_IMPORT
-        ? directories[IMAGE_DIRECTORY_ENTRY_IMPORT]
-        : IMAGE_DATA_DIRECTORY{};
+    const auto normalImports = nt->OptionalHeader.NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_IMPORT
+                                   ? directories[IMAGE_DIRECTORY_ENTRY_IMPORT]
+                                   : IMAGE_DATA_DIRECTORY{};
     const auto delayImports =
         nt->OptionalHeader.NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT
-        ? directories[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT]
-        : IMAGE_DATA_DIRECTORY{};
-    const auto slot = FindNamedImportAddressSlot(
-        image,
+            ? directories[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT]
+            : IMAGE_DATA_DIRECTORY{};
+    const auto slot = FindNamedImportAddressSlot(image,
         normalImports,
         delayImports,
         "d3d12.dll",

@@ -27,8 +27,7 @@ public:
 
     // Allocate one gateway slot. Returns a non-owning slice view.
     // Fails after Seal() or when the arena is exhausted.
-    [[nodiscard]] std::expected<ExecutableMemory, HookError>
-    AllocateGateway(std::string_view site);
+    [[nodiscard]] std::expected<ExecutableMemory, HookError> AllocateGateway(std::string_view site);
 
     // One-way transition: mark the used portion of the arena executable and
     // flush the instruction cache. Idempotent and safe to call multiple times.
@@ -45,8 +44,8 @@ private:
 } // namespace detail
 
 // Convenience free functions used by the engine (thin wrappers over Instance()).
-[[nodiscard]] inline std::expected<ExecutableMemory, HookError>
-AllocateGateway(std::string_view site) {
+[[nodiscard]] inline std::expected<ExecutableMemory, HookError> AllocateGateway(
+    std::string_view site) {
     return detail::GatewayAllocator::Instance().AllocateGateway(site);
 }
 

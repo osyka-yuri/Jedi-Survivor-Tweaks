@@ -7,8 +7,7 @@ namespace jst::core {
 
 class AtomicActivityGuard final {
 public:
-    explicit AtomicActivityGuard(std::atomic<uint32_t>& counter) noexcept
-        : m_counter(counter) {
+    explicit AtomicActivityGuard(std::atomic<uint32_t>& counter) noexcept : m_counter(counter) {
         m_counter.fetch_add(1, std::memory_order_acq_rel);
     }
 

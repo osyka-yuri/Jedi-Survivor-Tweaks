@@ -10,28 +10,25 @@ namespace jst::tweaks {
 
 class MaxFPSTweak final : public ITweak {
 public:
-    [[nodiscard]] std::string_view Name() const noexcept override {
-        return "MaxFPS";
-    }
+    [[nodiscard]] std::string_view Name() const noexcept override { return "MaxFPS"; }
+
     [[nodiscard]] std::string_view Description() const noexcept override {
         return "Limits the maximum frame rate through t.MaxFPS.";
     }
-    [[nodiscard]] bool IsEnabledByDefault() const noexcept override {
-        return false;
-    }
+
+    [[nodiscard]] bool IsEnabledByDefault() const noexcept override { return false; }
+
     [[nodiscard]] TweakActivationMode ActivationMode() const noexcept override {
         return TweakActivationMode::Runtime;
     }
 
     [[nodiscard]] std::expected<TweakActivation, std::string> Configure(
         const jst::core::Config& config) override;
-    [[nodiscard]] std::expected<void, std::string> Prepare(
-        jst::core::HookEngine& hooks) override;
+    [[nodiscard]] std::expected<void, std::string> Prepare(jst::core::HookEngine& hooks) override;
     void Shutdown() override;
 
     [[nodiscard]] std::vector<RuntimeControl> GetRuntimeControls() override;
-    [[nodiscard]] std::optional<TweakRuntimeStatus> RuntimeStatus()
-        const override;
+    [[nodiscard]] std::optional<TweakRuntimeStatus> RuntimeStatus() const override;
 
 private:
     bool m_enabled = false;

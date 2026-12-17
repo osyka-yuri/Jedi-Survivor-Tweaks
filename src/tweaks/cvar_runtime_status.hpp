@@ -7,11 +7,9 @@
 
 namespace jst::tweaks {
 
-[[nodiscard]] RuntimeEditResult CVarEditResult(
-    const jst::core::CVarQueueResult& result);
+[[nodiscard]] RuntimeEditResult CVarEditResult(const jst::core::CVarQueueResult& result);
 
-[[nodiscard]] TweakRuntimeStatus CVarTicketStatus(
-    const jst::core::CVarCommandTicket& ticket,
+[[nodiscard]] TweakRuntimeStatus CVarTicketStatus(const jst::core::CVarCommandTicket& ticket,
     TweakRuntimeState settledState = TweakRuntimeState::Applied);
 
 [[nodiscard]] TweakRuntimeStatus CVarTicketsStatus(

@@ -1,7 +1,7 @@
 #pragma once
 
 #if !defined(JST_UNIT_TESTS)
-#error "game_thread_dispatcher_test_access.hpp is test-only"
+#    error "game_thread_dispatcher_test_access.hpp is test-only"
 #endif
 
 #include "core/game_thread_dispatcher.hpp"
@@ -12,11 +12,9 @@ class GameThreadDispatcherTestAccess final {
 public:
     using Original = void(__fastcall*)(void*);
 
-    static void Reset(
-        GameThreadDispatcher& dispatcher,
+    static void Reset(GameThreadDispatcher& dispatcher,
         Original original,
-        GameThreadDispatcherState state =
-            GameThreadDispatcherState::WaitingForFirstTick) {
+        GameThreadDispatcherState state = GameThreadDispatcherState::WaitingForFirstTick) {
         dispatcher.Stop();
         dispatcher.m_originalTick.store(original, std::memory_order_release);
         dispatcher.m_activeDetours.store(0, std::memory_order_release);

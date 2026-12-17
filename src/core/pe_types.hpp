@@ -10,7 +10,7 @@ namespace jst::core {
 // (and its scanner API) just to spell this type.
 struct ModuleInfo {
     uintptr_t base = 0;
-    size_t    size = 0;
+    size_t size = 0;
 };
 
 } // namespace jst::core

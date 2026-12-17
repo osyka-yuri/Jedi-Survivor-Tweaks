@@ -11,11 +11,11 @@ namespace jst::core {
 namespace cvar_layout {
 
 // Read-only diagnostics layout for the supported Jedi: Survivor build.
-constexpr int32_t kValueOffset = 72;    // 0x48
+constexpr int32_t kValueOffset = 72; // 0x48
 
 // Offset of the 32-bit shadow (initial/default) copy.
 // Optional render-thread shadow copy. The mod never writes either field.
-constexpr int32_t kShadowOffset = 76;   // 0x4C
+constexpr int32_t kShadowOffset = 76; // 0x4C
 
 // Offset of the 32-bit console-variable flags field.
 constexpr int32_t kFlagsOffset = 0x18;
@@ -29,7 +29,7 @@ constexpr uint32_t kSetByConsole = 0x09000000;
 
 // Offset of the external pointer in FConsoleVariableRef objects.
 // Used to locate the backing variable for FAutoConsoleVariableRef.
-constexpr int32_t kRefOffset = 32;      // 0x20
+constexpr int32_t kRefOffset = 32; // 0x20
 
 // UE 4.26/4.27 IConsoleVariable exposes consecutive string, float and int
 // Set overloads. The inherited IConsoleObject vtable occupies slots 0..15

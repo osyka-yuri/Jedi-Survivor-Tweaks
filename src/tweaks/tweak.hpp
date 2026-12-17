@@ -43,9 +43,9 @@ public:
 
     [[nodiscard]] virtual std::string_view Name() const noexcept = 0;
     [[nodiscard]] virtual std::string_view Description() const noexcept = 0;
-    [[nodiscard]] virtual bool IsEnabledByDefault() const noexcept {
-        return false;
-    }
+
+    [[nodiscard]] virtual bool IsEnabledByDefault() const noexcept { return false; }
+
     [[nodiscard]] virtual TweakActivationMode ActivationMode() const noexcept {
         return TweakActivationMode::LaunchGated;
     }
@@ -53,31 +53,32 @@ public:
     [[nodiscard]] virtual std::expected<TweakActivation, std::string> Configure(
         const jst::core::Config& config) {
         return TweakActivation{
-            .enabled = config.GetBool(
-                Name(), "Enabled", IsEnabledByDefault()),
+            .enabled = config.GetBool(Name(), "Enabled", IsEnabledByDefault()),
         };
     }
+
     [[nodiscard]] virtual std::expected<void, std::string> Prepare(
         jst::core::HookEngine& hooks) = 0;
+
     [[nodiscard]] virtual std::expected<void, std::string> FinalizeResolution(
         [[maybe_unused]] jst::core::HookEngine& hooks) {
         return {};
     }
+
     [[nodiscard]] virtual std::expected<void, std::string> FinalizeInstallation(
         [[maybe_unused]] jst::core::HookEngine& hooks) {
         return {};
     }
+
     virtual void Shutdown() = 0;
 
-    [[nodiscard]] virtual std::vector<RuntimeControl> GetRuntimeControls() {
-        return {};
-    }
-    [[nodiscard]] virtual RuntimeControlResetResult ResetRuntimeControls(
-        jst::core::Config&) {
+    [[nodiscard]] virtual std::vector<RuntimeControl> GetRuntimeControls() { return {}; }
+
+    [[nodiscard]] virtual RuntimeControlResetResult ResetRuntimeControls(jst::core::Config&) {
         return RuntimeControlResetResult::Unsupported;
     }
-    [[nodiscard]] virtual std::optional<TweakRuntimeStatus> RuntimeStatus()
-        const {
+
+    [[nodiscard]] virtual std::optional<TweakRuntimeStatus> RuntimeStatus() const {
         return std::nullopt;
     }
 };

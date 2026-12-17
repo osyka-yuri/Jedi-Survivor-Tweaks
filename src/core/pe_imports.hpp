@@ -1,6 +1,7 @@
 #pragma once
 
 #include <windows.h>
+
 #include <delayimp.h>
 
 #include <cstddef>

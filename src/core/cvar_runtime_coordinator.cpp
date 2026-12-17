@@ -4,6 +4,7 @@
 #include "game_thread_dispatcher.hpp"
 #include "hook_engine.hpp"
 #include "logging.hpp"
+#include <utility>
 
 namespace jst::core {
 
@@ -26,9 +27,7 @@ void CVarRuntimeCoordinator::Start(HookEngine& hooks) {
         return;
     }
     m_dispatcherRegistered = true;
-    dispatcher.SetTickHandler([cvarSystem = &cvars] {
-        cvarSystem->OnGameThreadTick();
-    });
+    dispatcher.SetTickHandler([cvarSystem = &cvars] { cvarSystem->OnGameThreadTick(); });
 
     m_available = true;
 }

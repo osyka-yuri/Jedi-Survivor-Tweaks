@@ -1,9 +1,14 @@
 #include "hook_transaction.hpp"
+#include "hook.hpp"
+#include "hook_types.hpp"
+#include <cstddef>
+#include <span>
+#include <utility>
+#include <vector>
 
 namespace jst::core::detail {
 
-std::vector<HookError>
-RunHookTransaction(std::span<const HookTransactionStep> steps) {
+std::vector<HookError> RunHookTransaction(std::span<const HookTransactionStep> steps) {
     size_t installedCount = 0;
     for (; installedCount < steps.size(); ++installedCount) {
         Hook* h = steps[installedCount].hook;

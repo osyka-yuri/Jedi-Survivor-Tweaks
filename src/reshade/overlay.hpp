@@ -2,7 +2,9 @@
 
 // Forward-declare the ReShade type so this header stays slim and does not pull
 // in the full reshade.hpp in translation units that only need the declaration.
-namespace reshade::api { struct effect_runtime; }
+namespace reshade::api {
+struct effect_runtime;
+}
 
 namespace jst {
 

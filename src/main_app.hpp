@@ -11,6 +11,7 @@
 // attach handler. Everything below this point is loader-agnostic and shared.
 
 #include <windows.h>
+
 #include <filesystem>
 
 #include "core/config.hpp"
@@ -34,6 +35,7 @@ public:
     Application& operator=(const Application&) = delete;
 
     [[nodiscard]] bool IsOk() const noexcept { return m_ok; }
+
     [[nodiscard]] LoaderVariant GetVariant() const noexcept { return m_variant; }
 
     // Extension points for loader-specific UI code (e.g. ReShade overlay).
@@ -41,25 +43,23 @@ public:
     // read-many afterwards". Loader-specific code that calls these from the
     // render thread is safe once `GetRunningApplication()` has returned a
     // non-null pointer.
-    [[nodiscard]] jst::tweaks::TweakManager& GetTweakManager() noexcept {
+    [[nodiscard]] jst::tweaks::TweakManager& GetTweakManager() noexcept { return m_tweakManager; }
+
+    [[nodiscard]] const jst::tweaks::TweakManager& GetTweakManager() const noexcept {
         return m_tweakManager;
-    }
-    [[nodiscard]] const jst::tweaks::TweakManager& GetTweakManager()
-        const noexcept {
-        return m_tweakManager;
-    }
-    [[nodiscard]] jst::core::Config& GetConfig() noexcept { return m_config; }
-    [[nodiscard]] const jst::core::Config& GetConfig() const noexcept {
-        return m_config;
     }
 
+    [[nodiscard]] jst::core::Config& GetConfig() noexcept { return m_config; }
+
+    [[nodiscard]] const jst::core::Config& GetConfig() const noexcept { return m_config; }
+
 private:
-    bool                          m_ok = false;
-    LoaderVariant                 m_variant;
-    jst::core::Config             m_config;
-    jst::core::HookEngine         m_hookEngine;
+    bool m_ok = false;
+    LoaderVariant m_variant;
+    jst::core::Config m_config;
+    jst::core::HookEngine m_hookEngine;
     jst::core::CVarRuntimeCoordinator m_cvarRuntime;
-    jst::tweaks::TweakManager     m_tweakManager;
+    jst::tweaks::TweakManager m_tweakManager;
 };
 
 /// Spawn a worker thread that constructs the Application exactly once. Safe

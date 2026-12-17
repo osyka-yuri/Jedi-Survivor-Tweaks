@@ -21,7 +21,7 @@ public:
 
 private:
     ULONGLONG m_intervalMs;
-    bool      m_pending  = false;
+    bool m_pending = false;
     ULONGLONG m_lastTick = 0;
 };
 

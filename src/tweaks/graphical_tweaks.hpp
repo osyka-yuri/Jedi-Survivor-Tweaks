@@ -10,26 +10,22 @@ namespace jst::tweaks {
 
 class GraphicalTweaks final : public ITweak {
 public:
-    [[nodiscard]] std::string_view Name() const noexcept override {
-        return "GraphicalTweaks";
-    }
+    [[nodiscard]] std::string_view Name() const noexcept override { return "GraphicalTweaks"; }
+
     [[nodiscard]] std::string_view Description() const noexcept override {
         return "Controls sharpening, chromatic aberration, vignette, depth of "
                "field, motion blur, and film grain.";
     }
-    [[nodiscard]] bool IsEnabledByDefault() const noexcept override {
-        return true;
-    }
+
+    [[nodiscard]] bool IsEnabledByDefault() const noexcept override { return true; }
 
     [[nodiscard]] std::expected<TweakActivation, std::string> Configure(
         const jst::core::Config& config) override;
-    [[nodiscard]] std::expected<void, std::string> Prepare(
-        jst::core::HookEngine& hooks) override;
+    [[nodiscard]] std::expected<void, std::string> Prepare(jst::core::HookEngine& hooks) override;
     void Shutdown() override;
 
     [[nodiscard]] std::vector<RuntimeControl> GetRuntimeControls() override;
-    [[nodiscard]] std::optional<TweakRuntimeStatus> RuntimeStatus()
-        const override;
+    [[nodiscard]] std::optional<TweakRuntimeStatus> RuntimeStatus() const override;
 
 private:
     enum class TicketSlot : std::size_t {
@@ -40,8 +36,8 @@ private:
         MotionBlur,
         Count,
     };
-    [[nodiscard]] static constexpr std::size_t ToIndex(
-        TicketSlot slot) noexcept {
+
+    [[nodiscard]] static constexpr std::size_t ToIndex(TicketSlot slot) noexcept {
         return static_cast<std::size_t>(slot);
     }
 
@@ -52,8 +48,7 @@ private:
     bool m_depthOfFieldEnabled = false;
     bool m_motionBlurEnabled = false;
     bool m_filmGrainEnabled = false;
-    std::array<jst::core::CVarCommandTicket,
-               static_cast<std::size_t>(TicketSlot::Count)> m_tickets;
+    std::array<jst::core::CVarCommandTicket, static_cast<std::size_t>(TicketSlot::Count)> m_tickets;
 };
 
 } // namespace jst::tweaks

@@ -1,6 +1,8 @@
+#include "core/cvar_layout.hpp"
 #include "core/cvar_overrides.hpp"
 #include "core/cvar_resolver.hpp"
 #include "core/cvar_scanner.hpp"
+#include "core/pe_types.hpp"
 #include "cvar_test_fakes.hpp"
 #include "test_check.hpp"
 
@@ -17,8 +19,7 @@ jst::core::ScanEntry GlobalCandidate(uintptr_t* globalPointer) {
     jst::core::ScanEntry scan;
     scan.name = L"test.Layout";
     scan.strAddr = 1;
-    scan.globalPtrCandidates.push_back(
-        reinterpret_cast<uintptr_t>(globalPointer));
+    scan.globalPtrCandidates.push_back(reinterpret_cast<uintptr_t>(globalPointer));
     return scan;
 }
 
@@ -30,7 +31,7 @@ void TestCVarResolver() {
     // This is intentionally independent of FakeVTable::Bind and guards the
     // documented UE 4.26/4.27 IConsoleObject/IConsoleVariable ABI boundary.
     Check(jst::core::cvar_layout::kVtableSetString == 16,
-          "UE 4.26/4.27 string Set uses vtable slot 16");
+        "UE 4.26/4.27 string Set uses vtable slot 16");
 
     // LastSetBy is validation metadata, never an initialization state. Every
     // documented UE priority resolves through the identical path.
@@ -41,10 +42,8 @@ void TestCVarResolver() {
         object.flags = source << 24;
         uintptr_t global = reinterpret_cast<uintptr_t>(&object);
 
-        const auto resolved = jst::core::ResolveFromScan(
-            GlobalCandidate(&global), module, nullptr);
-        Check(resolved.has_value(),
-              "every documented LastSetBy source resolves immediately");
+        const auto resolved = jst::core::ResolveFromScan(GlobalCandidate(&global), module, nullptr);
+        Check(resolved.has_value(), "every documented LastSetBy source resolves immediately");
     }
 
     {
@@ -53,9 +52,8 @@ void TestCVarResolver() {
         Bind(object, vtable);
         object.flags = 0x0A000000;
         uintptr_t global = reinterpret_cast<uintptr_t>(&object);
-        Check(!jst::core::ResolveFromScan(
-                  GlobalCandidate(&global), module, nullptr),
-              "unknown LastSetBy upper byte is rejected");
+        Check(!jst::core::ResolveFromScan(GlobalCandidate(&global), module, nullptr),
+            "unknown LastSetBy upper byte is rejected");
     }
 
     {
@@ -64,9 +62,8 @@ void TestCVarResolver() {
         Bind(object, vtable);
         vtable.slots[jst::core::cvar_layout::kVtableSetString] = 0;
         uintptr_t global = reinterpret_cast<uintptr_t>(&object);
-        Check(!jst::core::ResolveFromScan(
-                  GlobalCandidate(&global), module, nullptr),
-              "object without an executable string setter is rejected");
+        Check(!jst::core::ResolveFromScan(GlobalCandidate(&global), module, nullptr),
+            "object without an executable string setter is rejected");
     }
 
     // Standard storage remains explicitly inline even when object+0x20 holds
@@ -79,11 +76,10 @@ void TestCVarResolver() {
         object.externalValue = &external;
         uintptr_t global = reinterpret_cast<uintptr_t>(&object);
 
-        const auto resolved = jst::core::ResolveFromScan(
-            GlobalCandidate(&global), module, nullptr);
+        const auto resolved = jst::core::ResolveFromScan(GlobalCandidate(&global), module, nullptr);
         Check(resolved && jst::core::ResolveCVarReadAddress(*resolved) ==
-                  reinterpret_cast<uintptr_t>(&object.inlineValue),
-              "standard layout uses the declared inline read offset");
+                              reinterpret_cast<uintptr_t>(&object.inlineValue),
+            "standard layout uses the declared inline read offset");
     }
 
     // The declarative external-reference layout remains available for CVars
@@ -97,23 +93,22 @@ void TestCVarResolver() {
         uintptr_t global = reinterpret_cast<uintptr_t>(&object);
         const jst::core::CVarOverride layout{
             .name = L"test.External",
-            .readLayout = jst::core::CVarReadLayout{
-                .kind = jst::core::CVarStorageKind::ExternalReference,
-                .referenceOffset =
-                    jst::core::cvar_layout::kRefOffset,
-            },
+            .readLayout =
+                jst::core::CVarReadLayout{
+                    .kind = jst::core::CVarStorageKind::ExternalReference,
+                    .referenceOffset = jst::core::cvar_layout::kRefOffset,
+                },
         };
-        const auto resolved = jst::core::ResolveFromScan(
-            GlobalCandidate(&global), module, &layout);
+        const auto resolved = jst::core::ResolveFromScan(GlobalCandidate(&global), module, &layout);
         Check(resolved && jst::core::ResolveCVarReadAddress(*resolved) ==
-                  reinterpret_cast<uintptr_t>(&external),
-              "declared external-reference layout dereferences its backing value");
+                              reinterpret_cast<uintptr_t>(&external),
+            "declared external-reference layout dereferences its backing value");
 
         float replacement = 75.0f;
         object.externalValue = &replacement;
         Check(resolved && jst::core::ResolveCVarReadAddress(*resolved) ==
-                  reinterpret_cast<uintptr_t>(&replacement),
-              "external-reference address is dereferenced again for each read");
+                              reinterpret_cast<uintptr_t>(&replacement),
+            "external-reference address is dereferenced again for each read");
     }
 
     {
@@ -122,13 +117,11 @@ void TestCVarResolver() {
         Bind(object, vtable);
         uintptr_t global = reinterpret_cast<uintptr_t>(&object);
 
-        const auto* layout = jst::core::FindCVarOverride(
-            L"respawn.InterpolatedRendering");
-        const auto resolved = jst::core::ResolveFromScan(
-            GlobalCandidate(&global), module, layout);
+        const auto* layout = jst::core::FindCVarOverride(L"respawn.InterpolatedRendering");
+        const auto resolved = jst::core::ResolveFromScan(GlobalCandidate(&global), module, layout);
         Check(resolved && jst::core::ResolveCVarReadAddress(*resolved) ==
-                  reinterpret_cast<uintptr_t>(&object.customValue),
-              "InterpolatedRendering uses its explicit 0x50 read offset");
+                              reinterpret_cast<uintptr_t>(&object.customValue),
+            "InterpolatedRendering uses its explicit 0x50 read offset");
     }
 
     // Primitive addresses remain useful to scanner diagnostics but can never
@@ -138,9 +131,8 @@ void TestCVarResolver() {
         jst::core::ScanEntry scan;
         scan.name = L"test.Primitive";
         scan.strAddr = 1;
-        scan.refVarCandidates.push_back(
-            reinterpret_cast<uintptr_t>(&primitive));
+        scan.refVarCandidates.push_back(reinterpret_cast<uintptr_t>(&primitive));
         Check(!jst::core::ResolveFromScan(scan, module, nullptr),
-              "primitive-only candidate is never accepted for writes");
+            "primitive-only candidate is never accepted for writes");
     }
 }

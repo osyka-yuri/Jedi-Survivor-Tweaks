@@ -2,6 +2,7 @@
 
 #include "atomic_activity_guard.hpp"
 #include "hook_engine.hpp"
+#include "hook_types.hpp"
 #include "logging.hpp"
 #include "memory_scanner.hpp"
 #include "pe_utils.hpp"
@@ -9,11 +10,16 @@
 #include <windows.h>
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <exception>
+#include <expected>
 #include <format>
+#include <mutex>
+#include <string>
+#include <string_view>
 #include <utility>
 
 namespace jst::core {
@@ -30,34 +36,76 @@ constexpr std::string_view kHookGroup = "Core.GameThreadDispatcher";
 // byte record immediately below GuardedMain. Shutdown captures instead pass
 // through 0x00A52AE0; that function must never be mistaken for Tick.
 constexpr std::array<uint8_t, 60> kTickRuntimeFunctionSignature{
-    0x40, 0xBB, 0xA4, 0x00, // Tick begin:       0x00A4BB40
-    0x96, 0xCB, 0xA4, 0x00, // Tick end:         0x00A4CB96
-    0x0C, 0xFC, 0x04, 0x06, // Tick unwind
-    0xA0, 0xCB, 0xA4, 0x00, // following function begin
-    0xF1, 0xCB, 0xA4, 0x00, // following function end
-    0x74, 0xF6, 0x04, 0x06, // following function unwind
-    0x00, 0xCC, 0xA4, 0x00, // following function begin
-    0x34, 0xCC, 0xA4, 0x00, // following function end
-    0x74, 0xF6, 0x04, 0x06, // following function unwind
-    0x40, 0xCC, 0xA4, 0x00, // following function begin
-    0x86, 0xCC, 0xA4, 0x00, // following function end
-    0xD4, 0xF6, 0x04, 0x06, // following function unwind
-    0x90, 0xCC, 0xA4, 0x00, // following function begin
-    0xDC, 0xCC, 0xA4, 0x00, // following function end
-    0xB8, 0xF9, 0x04, 0x06, // following function unwind
+    0x40,
+    0xBB,
+    0xA4,
+    0x00, // Tick begin:       0x00A4BB40
+    0x96,
+    0xCB,
+    0xA4,
+    0x00, // Tick end:         0x00A4CB96
+    0x0C,
+    0xFC,
+    0x04,
+    0x06, // Tick unwind
+    0xA0,
+    0xCB,
+    0xA4,
+    0x00, // following function begin
+    0xF1,
+    0xCB,
+    0xA4,
+    0x00, // following function end
+    0x74,
+    0xF6,
+    0x04,
+    0x06, // following function unwind
+    0x00,
+    0xCC,
+    0xA4,
+    0x00, // following function begin
+    0x34,
+    0xCC,
+    0xA4,
+    0x00, // following function end
+    0x74,
+    0xF6,
+    0x04,
+    0x06, // following function unwind
+    0x40,
+    0xCC,
+    0xA4,
+    0x00, // following function begin
+    0x86,
+    0xCC,
+    0xA4,
+    0x00, // following function end
+    0xD4,
+    0xF6,
+    0x04,
+    0x06, // following function unwind
+    0x90,
+    0xCC,
+    0xA4,
+    0x00, // following function begin
+    0xDC,
+    0xCC,
+    0xA4,
+    0x00, // following function end
+    0xB8,
+    0xF9,
+    0x04,
+    0x06, // following function unwind
 };
 constexpr uint32_t kSupportedTimestamp = 0x66DF3498;
 constexpr uint32_t kSupportedImageSize = 0x0722A000;
 constexpr uint32_t kExpectedTickRva = 0x00A4BB40;
 
-[[nodiscard]] std::expected<uintptr_t, std::string>
-ResolveFEngineLoopTickRva() {
+[[nodiscard]] std::expected<uintptr_t, std::string> ResolveFEngineLoopTickRva() {
     const auto module = GetGameModuleInfo();
-    if (!module || !module->base ||
-        module->size < sizeof(IMAGE_DOS_HEADER) ||
+    if (!module || !module->base || module->size < sizeof(IMAGE_DOS_HEADER) ||
         module->size != kSupportedImageSize) {
-        return std::unexpected(std::format(
-            "unsupported JediSurvivor image size (expected 0x{:X})",
+        return std::unexpected(std::format("unsupported JediSurvivor image size (expected 0x{:X})",
             kSupportedImageSize));
     }
 
@@ -69,16 +117,15 @@ ResolveFEngineLoopTickRva() {
     if (ntOffset > module->size - sizeof(IMAGE_NT_HEADERS)) {
         return std::unexpected("JediSurvivor NT headers are outside the image");
     }
-    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(
-        module->base + ntOffset);
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(module->base + ntOffset);
     if (nt->Signature != IMAGE_NT_SIGNATURE ||
         nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC ||
         nt->FileHeader.TimeDateStamp != kSupportedTimestamp ||
         nt->OptionalHeader.SizeOfImage != kSupportedImageSize) {
-        return std::unexpected(std::format(
-            "unsupported JediSurvivor build (timestamp=0x{:X}, image=0x{:X})",
-            nt->FileHeader.TimeDateStamp,
-            nt->OptionalHeader.SizeOfImage));
+        return std::unexpected(
+            std::format("unsupported JediSurvivor build (timestamp=0x{:X}, image=0x{:X})",
+                nt->FileHeader.TimeDateStamp,
+                nt->OptionalHeader.SizeOfImage));
     }
 
     const auto pdata = utils::GetModuleSection(*module, ".pdata");
@@ -88,12 +135,10 @@ ResolveFEngineLoopTickRva() {
 
     const uint8_t* uniqueMatch = nullptr;
     size_t matches = 0;
-    for (size_t offset = 0;
-         offset + kTickRuntimeFunctionSignature.size() <= pdata->size;
-         ++offset) {
+    for (size_t offset = 0; offset + kTickRuntimeFunctionSignature.size() <= pdata->size;
+        ++offset) {
         const auto* candidate = pdata->base + offset;
-        if (std::memcmp(
-                candidate,
+        if (std::memcmp(candidate,
                 kTickRuntimeFunctionSignature.data(),
                 kTickRuntimeFunctionSignature.size()) != 0) {
             continue;
@@ -105,20 +150,17 @@ ResolveFEngineLoopTickRva() {
         }
     }
     if (matches != 1 || !uniqueMatch) {
-        return std::unexpected(std::format(
-            "FEngineLoop::Tick unwind signature matched {} times",
-            matches));
+        return std::unexpected(
+            std::format("FEngineLoop::Tick unwind signature matched {} times", matches));
     }
 
     uint32_t targetRva = 0;
     std::memcpy(&targetRva, uniqueMatch, sizeof(targetRva));
     const uintptr_t target = module->base + targetRva;
-    if (targetRva != kExpectedTickRva ||
-        targetRva >= module->size ||
+    if (targetRva != kExpectedTickRva || targetRva >= module->size ||
         !utils::IsExecutablePointer(target)) {
-        return std::unexpected(std::format(
-            "invalid FEngineLoop::Tick target RVA 0x{:X}",
-            targetRva));
+        return std::unexpected(
+            std::format("invalid FEngineLoop::Tick target RVA 0x{:X}", targetRva));
     }
     return static_cast<uintptr_t>(targetRva);
 }
@@ -130,8 +172,7 @@ GameThreadDispatcher& GameThreadDispatcher::Instance() {
     return instance;
 }
 
-std::expected<void, std::string>
-GameThreadDispatcher::RegisterHook(HookEngine& hooks) {
+std::expected<void, std::string> GameThreadDispatcher::RegisterHook(HookEngine& hooks) {
     if (State() != GameThreadDispatcherState::Stopped) {
         return std::unexpected("dispatcher is not stopped");
     }
@@ -157,8 +198,7 @@ GameThreadDispatcher::RegisterHook(HookEngine& hooks) {
         .continuation = HookContinuation::ReplayOriginal,
         .detourGate = &m_detourGate,
     };
-    auto registered = hooks.RegisterAddressHook(
-        std::move(spec),
+    auto registered = hooks.RegisterAddressHook(std::move(spec),
         *targetRva,
         reinterpret_cast<uintptr_t>(&TickDetour));
     if (!registered) {
@@ -172,8 +212,7 @@ GameThreadDispatcher::RegisterHook(HookEngine& hooks) {
     return {};
 }
 
-std::expected<void, std::string>
-GameThreadDispatcher::FinalizeResolution(HookEngine& hooks) {
+std::expected<void, std::string> GameThreadDispatcher::FinalizeResolution(HookEngine& hooks) {
     if (State() != GameThreadDispatcherState::Resolving) {
         return std::unexpected("dispatcher hook is not awaiting resolution");
     }
@@ -181,23 +220,18 @@ GameThreadDispatcher::FinalizeResolution(HookEngine& hooks) {
     if (!continuation || *continuation == 0) {
         return std::unexpected("FEngineLoop::Tick original trampoline is unavailable");
     }
-    m_originalTick.store(
-        reinterpret_cast<EngineTickFn>(*continuation),
-        std::memory_order_release);
+    m_originalTick.store(reinterpret_cast<EngineTickFn>(*continuation), std::memory_order_release);
     return {};
 }
 
-std::expected<void, std::string>
-GameThreadDispatcher::FinalizeInstallation(HookEngine& hooks) {
+std::expected<void, std::string> GameThreadDispatcher::FinalizeInstallation(HookEngine& hooks) {
     if (!m_originalTick.load(std::memory_order_acquire)) {
         return std::unexpected("dispatcher original trampoline was not bound");
     }
     if (!hooks.IsGroupInstalled(kHookGroup)) {
         return std::unexpected("FEngineLoop::Tick hook group was not installed");
     }
-    m_state.store(
-        GameThreadDispatcherState::WaitingForFirstTick,
-        std::memory_order_release);
+    m_state.store(GameThreadDispatcherState::WaitingForFirstTick, std::memory_order_release);
     JST_LOG_INFO("Game-thread dispatcher installed; waiting for first post-Tick barrier.");
     return {};
 }
@@ -210,7 +244,7 @@ void GameThreadDispatcher::SetTickHandler(TickHandler handler) {
 bool GameThreadDispatcher::IsCurrentGameThread() const noexcept {
     const uint32_t gameThreadId = m_gameThreadId.load(std::memory_order_acquire);
     return IsReady() && gameThreadId != 0 &&
-        gameThreadId == static_cast<uint32_t>(::GetCurrentThreadId());
+           gameThreadId == static_cast<uint32_t>(::GetCurrentThreadId());
 }
 
 void GameThreadDispatcher::MarkUnavailable(std::string reason) {
@@ -230,9 +264,8 @@ std::string GameThreadDispatcher::UnavailableReason() const {
 }
 
 void GameThreadDispatcher::BeginShutdown() {
-    const auto previous = m_state.exchange(
-        GameThreadDispatcherState::Stopping,
-        std::memory_order_acq_rel);
+    const auto previous =
+        m_state.exchange(GameThreadDispatcherState::Stopping, std::memory_order_acq_rel);
     if (previous == GameThreadDispatcherState::Stopped) {
         m_state.store(GameThreadDispatcherState::Stopped, std::memory_order_release);
         return;
@@ -242,22 +275,19 @@ void GameThreadDispatcher::BeginShutdown() {
         std::lock_guard lock(m_mutex);
         m_tickHandler = {};
     }
-    for (uint32_t active = m_activeCallbacks.load(std::memory_order_acquire);
-         active != 0;
-         active = m_activeCallbacks.load(std::memory_order_acquire)) {
+    for (uint32_t active = m_activeCallbacks.load(std::memory_order_acquire); active != 0;
+        active = m_activeCallbacks.load(std::memory_order_acquire)) {
         m_activeCallbacks.wait(active, std::memory_order_acquire);
     }
 }
 
-std::expected<void, std::string>
-GameThreadDispatcher::ShutdownHook(HookEngine& hooks) {
+std::expected<void, std::string> GameThreadDispatcher::ShutdownHook(HookEngine& hooks) {
     BeginShutdown();
     m_detourGate.Close();
     const auto removed = hooks.UnregisterHook(kHookName);
     m_detourGate.WaitForIdle();
-    for (uint32_t active = m_activeDetours.load(std::memory_order_acquire);
-         active != 0;
-         active = m_activeDetours.load(std::memory_order_acquire)) {
+    for (uint32_t active = m_activeDetours.load(std::memory_order_acquire); active != 0;
+        active = m_activeDetours.load(std::memory_order_acquire)) {
         m_activeDetours.wait(active, std::memory_order_acquire);
     }
     // Gateways are process-lifetime allocations. Retain the trampoline so a
@@ -285,25 +315,21 @@ void __fastcall GameThreadDispatcher::TickDetour(void* engineLoop) noexcept {
         original(engineLoop);
         dispatcher.DispatchAfterOriginalTick();
     }
-
 }
 
 void GameThreadDispatcher::DispatchAfterOriginalTick() noexcept {
     auto state = State();
     if ((state == GameThreadDispatcherState::WaitingForFirstTick ||
-         state == GameThreadDispatcherState::Ready) &&
+            state == GameThreadDispatcherState::Ready) &&
         m_gameThreadId.load(std::memory_order_acquire) == 0) {
         uint32_t expected = 0;
-        (void)m_gameThreadId.compare_exchange_strong(
-            expected,
+        (void)m_gameThreadId.compare_exchange_strong(expected,
             static_cast<uint32_t>(::GetCurrentThreadId()),
             std::memory_order_acq_rel);
     }
     if (state == GameThreadDispatcherState::WaitingForFirstTick) {
-        GameThreadDispatcherState expected =
-            GameThreadDispatcherState::WaitingForFirstTick;
-        if (m_state.compare_exchange_strong(
-                expected,
+        GameThreadDispatcherState expected = GameThreadDispatcherState::WaitingForFirstTick;
+        if (m_state.compare_exchange_strong(expected,
                 GameThreadDispatcherState::Ready,
                 std::memory_order_acq_rel)) {
             JST_LOG_INFO("Game-thread startup barrier opened after FEngineLoop::Tick.");

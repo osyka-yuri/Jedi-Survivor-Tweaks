@@ -20,8 +20,7 @@ struct HookTarget {
     size_t minimumOverwriteLength = 5;
     core::HookContinuation continuation = core::HookContinuation::Resume;
 
-    [[nodiscard]] static HookTarget Pattern(
-        std::string_view signature,
+    [[nodiscard]] static HookTarget Pattern(std::string_view signature,
         int32_t offset = 0,
         size_t minimumLength = 5,
         core::HookContinuation continuation = core::HookContinuation::Resume) {
@@ -34,8 +33,7 @@ struct HookTarget {
         };
     }
 
-    [[nodiscard]] static HookTarget Address(
-        std::uintptr_t rva,
+    [[nodiscard]] static HookTarget Address(std::uintptr_t rva,
         size_t minimumLength = 5,
         core::HookContinuation continuation = core::HookContinuation::Resume) {
         return HookTarget{{}, 0, rva, minimumLength, continuation};
@@ -53,25 +51,24 @@ struct RuntimeFloatConfig {
     FloatSliderSpec slider = kMultiplierSliderSpec;
     std::string_view configKey = "Multiplier";
     std::string_view sliderLabel{};
-    std::string_view sliderTooltip =
-        "Multiplier applied at runtime. Takes effect immediately.";
+    std::string_view sliderTooltip = "Multiplier applied at runtime. Takes effect immediately.";
     bool writesToMultiplier = true;
 };
 
 class HookTweak : public ITweak {
 public:
     HookTweak(std::string name,
-              std::string description,
-              bool enabledByDefault,
-              HookTarget target,
-              std::uintptr_t detour,
-              jst::hooks::Slot slot,
-              std::optional<RuntimeFloatConfig> runtimeFloatConfig = std::nullopt);
+        std::string description,
+        bool enabledByDefault,
+        HookTarget target,
+        std::uintptr_t detour,
+        jst::hooks::Slot slot,
+        std::optional<RuntimeFloatConfig> runtimeFloatConfig = std::nullopt);
     HookTweak(std::string name,
-              std::string description,
-              bool enabledByDefault,
-              std::vector<HookBinding> bindings,
-              std::optional<RuntimeFloatConfig> runtimeFloatConfig = std::nullopt);
+        std::string description,
+        bool enabledByDefault,
+        std::vector<HookBinding> bindings,
+        std::optional<RuntimeFloatConfig> runtimeFloatConfig = std::nullopt);
     ~HookTweak() override = default;
 
     HookTweak(const HookTweak&) = delete;
@@ -79,25 +76,28 @@ public:
     HookTweak(HookTweak&&) = delete;
     HookTweak& operator=(HookTweak&&) = delete;
 
-    [[nodiscard]] std::expected<TweakActivation, std::string>
-    Configure(const jst::core::Config& config) override;
-    [[nodiscard]] std::expected<void, std::string>
-    Prepare(jst::core::HookEngine& hooks) override;
-    [[nodiscard]] std::expected<void, std::string>
-    FinalizeResolution(jst::core::HookEngine& hooks) override;
-    [[nodiscard]] std::expected<void, std::string>
-    FinalizeInstallation(jst::core::HookEngine& hooks) override;
+    [[nodiscard]] std::expected<TweakActivation, std::string> Configure(
+        const jst::core::Config& config) override;
+    [[nodiscard]] std::expected<void, std::string> Prepare(jst::core::HookEngine& hooks) override;
+    [[nodiscard]] std::expected<void, std::string> FinalizeResolution(
+        jst::core::HookEngine& hooks) override;
+    [[nodiscard]] std::expected<void, std::string> FinalizeInstallation(
+        jst::core::HookEngine& hooks) override;
     void Shutdown() override;
 
     [[nodiscard]] std::string_view Name() const noexcept override { return m_name; }
+
     [[nodiscard]] std::string_view Description() const noexcept override { return m_description; }
+
     [[nodiscard]] bool IsEnabledByDefault() const noexcept override { return m_enabledByDefault; }
+
     [[nodiscard]] std::vector<RuntimeControl> GetRuntimeControls() override;
     [[nodiscard]] RuntimeControlResetResult ResetRuntimeControls(
         jst::core::Config& config) override;
 
 protected:
     virtual void OnConfigLoaded(const jst::core::Config& /*config*/) {}
+
     virtual void OnRuntimeFloatChanged(float /*value*/) {}
 
     [[nodiscard]] jst::hooks::Context& PrimaryContext() const {
@@ -105,12 +105,13 @@ protected:
     }
 
     void ApplyMultiplier(float multiplier);
+
     [[nodiscard]] float LoadedMultiplier() const noexcept { return m_loadedMultiplier; }
+
     [[nodiscard]] bool IsEffectActive() const noexcept { return m_effectActive; }
 
 private:
-    [[nodiscard]] std::string UnregisterBindings(
-        jst::core::HookEngine& hooks);
+    [[nodiscard]] std::string UnregisterBindings(jst::core::HookEngine& hooks);
 
     std::string m_name;
     std::string m_description;

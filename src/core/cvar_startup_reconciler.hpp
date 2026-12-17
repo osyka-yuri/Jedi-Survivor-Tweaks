@@ -53,36 +53,22 @@ struct CVarStartupEvaluation {
  */
 class CVarStartupReconciler final {
 public:
-    void Track(
-        std::wstring_view name,
-        std::wstring value,
-        CVarValueKind kind,
-        uint64_t generation);
-    [[nodiscard]] size_t Start(
-        std::chrono::steady_clock::time_point now,
+    void Track(std::wstring_view name, std::wstring value, CVarValueKind kind, uint64_t generation);
+    [[nodiscard]] size_t Start(std::chrono::steady_clock::time_point now,
         std::chrono::milliseconds duration,
         std::chrono::milliseconds interval);
-    void CaptureApplied(
-        std::wstring_view name,
-        uint64_t generation,
-        std::optional<int32_t> valueWord);
+    void
+    CaptureApplied(std::wstring_view name, uint64_t generation, std::optional<int32_t> valueWord);
     void Cancel(std::wstring_view name);
-    [[nodiscard]] bool Cancel(
-        std::wstring_view name,
-        uint64_t generation);
+    [[nodiscard]] bool Cancel(std::wstring_view name, uint64_t generation);
     void Clear() noexcept;
 
-    [[nodiscard]] CVarStartupEvaluation Evaluate(
-        std::chrono::steady_clock::time_point now);
-    [[nodiscard]] bool IsCurrent(
-        std::wstring_view name,
-        uint64_t generation) const;
-    [[nodiscard]] bool TryBeginCorrection(
-        std::wstring_view name,
+    [[nodiscard]] CVarStartupEvaluation Evaluate(std::chrono::steady_clock::time_point now);
+    [[nodiscard]] bool IsCurrent(std::wstring_view name, uint64_t generation) const;
+    [[nodiscard]] bool TryBeginCorrection(std::wstring_view name,
         uint64_t generation,
         const std::shared_ptr<std::atomic<CVarCorrectionPermitState>>& permit);
-    [[nodiscard]] bool RecordCorrection(
-        std::wstring_view name,
+    [[nodiscard]] bool RecordCorrection(std::wstring_view name,
         uint64_t generation,
         const std::shared_ptr<std::atomic<CVarCorrectionPermitState>>& permit,
         std::optional<int32_t> valueWord);
@@ -98,11 +84,7 @@ private:
                 CVarCorrectionPermitState::Eligible);
     };
 
-    using Targets = std::unordered_map<
-        std::wstring,
-        Target,
-        CVarNameHash,
-        CVarNameEqual>;
+    using Targets = std::unordered_map<std::wstring, Target, CVarNameHash, CVarNameEqual>;
 
     Targets m_targets;
     std::optional<std::chrono::steady_clock::time_point> m_deadline;

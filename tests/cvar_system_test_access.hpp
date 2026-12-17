@@ -1,7 +1,7 @@
 #pragma once
 
 #if !defined(JST_UNIT_TESTS)
-#error "cvar_system_test_access.hpp is test-only"
+#    error "cvar_system_test_access.hpp is test-only"
 #endif
 
 #include "core/cvar_system.hpp"
@@ -40,8 +40,7 @@ public:
         system.m_testLifecycleEntries = 0;
     }
 
-    [[nodiscard]] static bool InjectResolved(
-        CVarSystem& system,
+    [[nodiscard]] static bool InjectResolved(CVarSystem& system,
         std::wstring_view name,
         uintptr_t object,
         uintptr_t setter,
@@ -55,8 +54,7 @@ public:
         if (readAddress) {
             layout.kind = CVarStorageKind::ExternalReference;
             layout.referenceOffset = cvar_layout::kRefOffset;
-            *reinterpret_cast<uintptr_t*>(object + layout.referenceOffset) =
-                readAddress;
+            *reinterpret_cast<uintptr_t*>(object + layout.referenceOffset) = readAddress;
         } else {
             layout.kind = CVarStorageKind::Inline;
             layout.valueOffset = cvar_layout::kValueOffset;
@@ -69,53 +67,45 @@ public:
             .stringSetter = setter,
             .readLayout = layout,
         };
-        std::erase_if(system.m_needsInitialScan, [&](const std::wstring& item) {
-            return CVarNameEqual{}(item, name);
-        });
+        std::erase_if(system.m_needsInitialScan,
+            [&](const std::wstring& item) { return CVarNameEqual{}(item, name); });
         return true;
     }
 
-    [[nodiscard]] static bool CommitPendingAsResolved(
-        CVarSystem& system,
+    [[nodiscard]] static bool CommitPendingAsResolved(CVarSystem& system,
         std::wstring_view name,
         uintptr_t object,
         uintptr_t setter,
         uintptr_t readAddress = 0) {
-        return InjectResolved(
-            system,
-            name,
-            object,
-            setter,
-            readAddress);
+        return InjectResolved(system, name, object, setter, readAddress);
     }
 
-    [[nodiscard]] static std::optional<std::wstring> PendingValue(
-        CVarSystem& system,
+    [[nodiscard]] static std::optional<std::wstring> PendingValue(CVarSystem& system,
         std::wstring_view name) {
         std::lock_guard lock(system.m_mutex);
         const auto found = system.m_cache.find(name);
-        if (found == system.m_cache.end() || !found->second.write) {
+        if (found == system.m_cache.end()) {
             return std::nullopt;
         }
-        return found->second.write->value;
+        const auto& pendingWrite = found->second.write;
+        if (!pendingWrite) {
+            return std::nullopt;
+        }
+        return pendingWrite->value;
     }
 
-    static void PumpOnce(CVarSystem& system) {
-        system.OnGameThreadTick();
-    }
+    static void PumpOnce(CVarSystem& system) { system.OnGameThreadTick(); }
 
     static void ForceStartupReconciliation(CVarSystem& system) {
         std::lock_guard lock(system.m_mutex);
-        (void)system.m_startupReconciler.Start(
-            std::chrono::steady_clock::now(),
+        (void)system.m_startupReconciler.Start(std::chrono::steady_clock::now(),
             std::chrono::hours(1),
             std::chrono::milliseconds::zero());
     }
 
     static void ExpireStartupReconciliation(CVarSystem& system) {
         std::lock_guard lock(system.m_mutex);
-        (void)system.m_startupReconciler.Start(
-            std::chrono::steady_clock::now(),
+        (void)system.m_startupReconciler.Start(std::chrono::steady_clock::now(),
             std::chrono::milliseconds::zero(),
             std::chrono::milliseconds::zero());
     }
@@ -124,13 +114,9 @@ public:
         system.ResolvePendingCVars(module);
     }
 
-    static void ScanOnce(CVarSystem& system) {
-        system.PerformInitialScan();
-    }
+    static void ScanOnce(CVarSystem& system) { system.PerformInitialScan(); }
 
-    static void SetPendingTimeout(
-        CVarSystem& system,
-        std::chrono::milliseconds timeout) {
+    static void SetPendingTimeout(CVarSystem& system, std::chrono::milliseconds timeout) {
         std::lock_guard lock(system.m_mutex);
         system.m_pendingTimeout = timeout;
     }
@@ -139,9 +125,7 @@ public:
     Deadline(CVarSystem& system, std::wstring_view name) {
         std::lock_guard lock(system.m_mutex);
         const auto found = system.m_cache.find(name);
-        return found == system.m_cache.end()
-            ? std::nullopt
-            : found->second.deadline;
+        return found == system.m_cache.end() ? std::nullopt : found->second.deadline;
     }
 
     static void ExpireUnresolved(CVarSystem& system) {
@@ -153,8 +137,7 @@ public:
                 entry.deadline = std::chrono::steady_clock::now();
             }
         }
-        system.SweepExpiredLocked(
-            std::chrono::steady_clock::now(), detachedEntries);
+        system.SweepExpiredLocked(std::chrono::steady_clock::now(), detachedEntries);
     }
 
     static void SetNextGeneration(CVarSystem& system, uint64_t generation) {
@@ -162,16 +145,12 @@ public:
         system.m_nextGeneration = generation;
     }
 
-    static void FailResolvedReadDetachmentAfter(
-        CVarSystem& system,
-        size_t completedDetaches) {
+    static void FailResolvedReadDetachmentAfter(CVarSystem& system, size_t completedDetaches) {
         std::lock_guard lock(system.m_mutex);
         system.m_testResolvedReadDetachmentFailAfter = completedDetaches;
     }
 
-    static void PauseResolverAfterModuleFetch(
-        CVarSystem& system,
-        ModuleInfo module) {
+    static void PauseResolverAfterModuleFetch(CVarSystem& system, ModuleInfo module) {
         std::lock_guard lifecycleLock(system.m_lifecycleMutex);
         std::lock_guard lock(system.m_mutex);
         system.m_module = module;
@@ -186,14 +165,11 @@ public:
         system.m_testLifecycleEntries = 0;
     }
 
-    [[nodiscard]] static bool WaitForLifecycleAttempts(
-        CVarSystem& system,
-        size_t count) {
+    [[nodiscard]] static bool WaitForLifecycleAttempts(CVarSystem& system, size_t count) {
         std::unique_lock lock(system.m_mutex);
-        return system.m_testResolverCv.wait_for(
-            lock,
-            std::chrono::seconds(1),
-            [&system, count] { return system.m_testLifecycleAttempts >= count; });
+        return system.m_testResolverCv.wait_for(lock, std::chrono::seconds(1), [&system, count] {
+            return system.m_testLifecycleAttempts >= count;
+        });
     }
 
     [[nodiscard]] static size_t LifecycleEntries(CVarSystem& system) {
@@ -203,18 +179,16 @@ public:
 
     [[nodiscard]] static bool WaitForResolverPause(CVarSystem& system) {
         std::unique_lock lock(system.m_mutex);
-        return system.m_testResolverCv.wait_for(
-            lock,
-            std::chrono::seconds(1),
-            [&system] { return system.m_testResolverPaused; });
+        return system.m_testResolverCv.wait_for(lock, std::chrono::seconds(1), [&system] {
+            return system.m_testResolverPaused;
+        });
     }
 
     [[nodiscard]] static bool WaitForStopBeforeResolverJoin(CVarSystem& system) {
         std::unique_lock lock(system.m_mutex);
-        return system.m_testResolverCv.wait_for(
-            lock,
-            std::chrono::seconds(1),
-            [&system] { return system.m_testStopBeforeResolverJoin; });
+        return system.m_testResolverCv.wait_for(lock, std::chrono::seconds(1), [&system] {
+            return system.m_testStopBeforeResolverJoin;
+        });
     }
 
     [[nodiscard]] static bool HasCachedModule(CVarSystem& system) {
@@ -230,9 +204,7 @@ public:
         system.m_testResolverCv.notify_all();
     }
 
-    [[nodiscard]] static std::mutex* CacheMutex(CVarSystem& system) {
-        return &system.m_mutex;
-    }
+    [[nodiscard]] static std::mutex* CacheMutex(CVarSystem& system) { return &system.m_mutex; }
 
     static void SetWritesAvailable(CVarSystem& system, bool available) {
         if (!available) {
@@ -249,7 +221,6 @@ public:
         std::lock_guard lock(system.m_mutex);
         return system.m_needsInitialScan.size();
     }
-
 };
 
 } // namespace jst::core

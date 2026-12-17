@@ -1,7 +1,7 @@
 #pragma once
 
 #if !defined(JST_UNIT_TESTS)
-#error "graphics_adapter_service_test_access.hpp is test-only"
+#    error "graphics_adapter_service_test_access.hpp is test-only"
 #endif
 
 #include "core/graphics_adapter_service.hpp"
@@ -31,8 +31,8 @@ public:
         service.Stop();
         service.ApplyCandidate({}, true);
         std::lock_guard lock(service.m_mutex);
-        service.m_probeFunction = [probe = std::move(probe)](GraphicsAdapterId id) {
-            const auto result = probe ? probe(id) : std::nullopt;
+        service.m_probeFunction = [probeFn = std::move(probe)](GraphicsAdapterId id) {
+            const auto result = probeFn ? probeFn(id) : std::nullopt;
             if (!result) {
                 return GraphicsAdapterService::ProbeResult{
                     .snapshot = GraphicsAdapterSnapshot{.id = id},
@@ -47,22 +47,20 @@ public:
     }
 
     static void Publish(GraphicsAdapterService& service, GraphicsAdapterSnapshot snapshot) {
-        service.ApplyCandidate(std::move(snapshot), true);
+        service.ApplyCandidate(snapshot, true);
     }
 
-    static void ApplyCandidate(
-        GraphicsAdapterService& service, GraphicsAdapterSnapshot snapshot) {
-        service.ApplyCandidate(std::move(snapshot));
+    static void ApplyCandidate(GraphicsAdapterService& service, GraphicsAdapterSnapshot snapshot) {
+        service.ApplyCandidate(snapshot);
     }
 
-    [[nodiscard]] static bool HasCompletedProbe(
-        GraphicsAdapterService& service, GraphicsAdapterId id) {
+    [[nodiscard]] static bool HasCompletedProbe(GraphicsAdapterService& service,
+        GraphicsAdapterId id) {
         std::lock_guard lock(service.m_mutex);
         return service.m_completedProbeId == id;
     }
 
-    [[nodiscard]] static bool WaitForCompletedProbe(
-        GraphicsAdapterService& service,
+    [[nodiscard]] static bool WaitForCompletedProbe(GraphicsAdapterService& service,
         GraphicsAdapterId id,
         std::chrono::milliseconds timeout) {
         std::unique_lock lock(service.m_mutex);
@@ -71,8 +69,8 @@ public:
         });
     }
 
-    [[nodiscard]] static GraphicsAdapterSnapshot Classify(
-        GraphicsAdapterId id, uint64_t dedicatedBytes, bool software) noexcept {
+    [[nodiscard]] static GraphicsAdapterSnapshot
+    Classify(GraphicsAdapterId id, uint64_t dedicatedBytes, bool software) noexcept {
         return GraphicsAdapterService::ClassifyAdapter(id, dedicatedBytes, software);
     }
 };

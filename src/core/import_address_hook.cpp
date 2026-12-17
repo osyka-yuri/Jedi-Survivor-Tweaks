@@ -1,11 +1,14 @@
 #include "import_address_hook.hpp"
 
+#include "pe_imports.hpp"
 #include "scoped_virtual_protect.hpp"
+#include <atomic>
 
 namespace jst::core {
 
-bool ImportAddressHook::ReplaceSlot(
-    ULONG_PTR* slot, ULONG_PTR expected, ULONG_PTR replacement) const noexcept {
+bool ImportAddressHook::ReplaceSlot(ULONG_PTR* slot,
+    ULONG_PTR expected,
+    ULONG_PTR replacement) const noexcept {
     if (!slot || expected == 0 || replacement == 0) {
         return false;
     }
@@ -16,8 +19,7 @@ bool ImportAddressHook::ReplaceSlot(
     }
 
     std::atomic_ref<ULONG_PTR> slotValue(*slot);
-    return slotValue.compare_exchange_strong(
-               expected,
+    return slotValue.compare_exchange_strong(expected,
                replacement,
                std::memory_order_release,
                std::memory_order_acquire) ||
@@ -39,8 +41,7 @@ bool ImportAddressHook::Install(ImportAddressSlot slot) noexcept {
     }
 
     ULONG_PTR expectedOriginal = 0;
-    if (!m_original.compare_exchange_strong(
-            expectedOriginal,
+    if (!m_original.compare_exchange_strong(expectedOriginal,
             current,
             std::memory_order_acq_rel,
             std::memory_order_acquire) &&
@@ -49,8 +50,7 @@ bool ImportAddressHook::Install(ImportAddressSlot slot) noexcept {
     }
 
     ULONG_PTR* expectedSlot = nullptr;
-    if (!m_slot.compare_exchange_strong(
-            expectedSlot,
+    if (!m_slot.compare_exchange_strong(expectedSlot,
             slot.address,
             std::memory_order_acq_rel,
             std::memory_order_acquire) &&
@@ -68,11 +68,15 @@ bool ImportAddressHook::Install(ImportAddressSlot slot) noexcept {
     m_awaitingDelayResolution.store(false, std::memory_order_release);
     m_delayOriginalPromoted.store(false, std::memory_order_release);
     expectedSlot = slot.address;
-    (void)m_slot.compare_exchange_strong(
-        expectedSlot, nullptr, std::memory_order_acq_rel, std::memory_order_acquire);
+    (void)m_slot.compare_exchange_strong(expectedSlot,
+        nullptr,
+        std::memory_order_acq_rel,
+        std::memory_order_acquire);
     expectedOriginal = current;
-    (void)m_original.compare_exchange_strong(
-        expectedOriginal, 0, std::memory_order_acq_rel, std::memory_order_acquire);
+    (void)m_original.compare_exchange_strong(expectedOriginal,
+        0,
+        std::memory_order_acq_rel,
+        std::memory_order_acquire);
     return false;
 }
 
@@ -101,8 +105,7 @@ void ImportAddressHook::CompleteCall() noexcept {
 
         ULONG_PTR original = m_original.load(std::memory_order_acquire);
         if (current != original) {
-            if (m_original.compare_exchange_strong(
-                    original,
+            if (m_original.compare_exchange_strong(original,
                     current,
                     std::memory_order_acq_rel,
                     std::memory_order_acquire) ||

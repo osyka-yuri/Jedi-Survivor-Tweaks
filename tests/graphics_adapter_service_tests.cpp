@@ -7,6 +7,7 @@
 #include <condition_variable>
 #include <future>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -21,24 +22,23 @@ void TestGraphicsAdapterService() {
 
     constexpr GraphicsAdapterId gameId{.lowPart = 7, .highPart = 3};
     Check(gameId == GraphicsAdapterId{.lowPart = 7, .highPart = 3},
-          "matching adapter IDs compare equal");
+        "matching adapter IDs compare equal");
     Check(gameId != GraphicsAdapterId{.lowPart = 7, .highPart = 4},
-          "different adapter IDs never compare equal");
+        "different adapter IDs never compare equal");
     Check(GraphicsAdapterServiceTestAccess::Classify(gameId, 24ull << 30, false)
               .HasDedicatedVideoMemory(),
-          "hardware adapter publishes dedicated VRAM");
-    Check(!GraphicsAdapterServiceTestAccess::Classify(gameId, 0, false)
-               .HasDedicatedVideoMemory(),
-          "UMA adapter publishes no fixed dedicated VRAM");
+        "hardware adapter publishes dedicated VRAM");
+    Check(!GraphicsAdapterServiceTestAccess::Classify(gameId, 0, false).HasDedicatedVideoMemory(),
+        "UMA adapter publishes no fixed dedicated VRAM");
     Check(!GraphicsAdapterServiceTestAccess::Classify(gameId, 24ull << 30, true)
-               .HasDedicatedVideoMemory(),
-          "software adapter publishes no dedicated VRAM");
+              .HasDedicatedVideoMemory(),
+        "software adapter publishes no dedicated VRAM");
     Check(!GraphicsAdapterServiceTestAccess::Classify(gameId, 511ull << 20, false)
-               .HasDedicatedVideoMemory(),
-          "sub-512 MiB dedicated heaps are treated as no fixed VRAM");
+              .HasDedicatedVideoMemory(),
+        "sub-512 MiB dedicated heaps are treated as no fixed VRAM");
     Check(GraphicsAdapterServiceTestAccess::Classify(gameId, 512ull << 20, false)
               .HasDedicatedVideoMemory(),
-          "512 MiB dedicated heap is the accepted boundary");
+        "512 MiB dedicated heap is the accepted boundary");
 
     Check(!service.Subscribe({}), "empty callback does not create a subscription");
 
@@ -49,89 +49,90 @@ void TestGraphicsAdapterService() {
         last = snapshot;
     });
     Check(callbacks == 1 && last == GraphicsAdapterSnapshot{},
-          "subscription immediately receives the current snapshot");
+        "subscription immediately receives the current snapshot");
 
     const GraphicsAdapterSnapshot detected{
         .id = gameId,
         .dedicatedVideoMemoryBytes = 24ull << 30,
     };
     GraphicsAdapterServiceTestAccess::ApplyCandidate(service, detected);
-    Check(callbacks == 2 && last == detected,
-          "new adapter snapshot reaches the subscriber");
+    Check(callbacks == 2 && last == detected, "new adapter snapshot reaches the subscriber");
     GraphicsAdapterServiceTestAccess::ApplyCandidate(service, detected);
     Check(callbacks == 2, "identical adapter publication is deduplicated");
 
     // A transient failure for the same adapter cannot erase confirmed capacity.
-    GraphicsAdapterServiceTestAccess::ApplyCandidate(
-        service, GraphicsAdapterSnapshot{.id = gameId});
+    GraphicsAdapterServiceTestAccess::ApplyCandidate(service,
+        GraphicsAdapterSnapshot{.id = gameId});
     Check(service.Snapshot() == detected,
-          "same-adapter transient failure preserves confirmed VRAM");
+        "same-adapter transient failure preserves confirmed VRAM");
     Check(callbacks == 2, "non-regression path does not re-notify subscribers");
 
     // A changed identity is published, but confirmed capacity is sticky so a
     // LUID thrash cannot collapse pool policy to the legacy/tiny ceiling.
     constexpr GraphicsAdapterId otherId{.lowPart = 1, .highPart = 2};
-    GraphicsAdapterServiceTestAccess::ApplyCandidate(
-        service, GraphicsAdapterSnapshot{.id = otherId});
-    Check(service.Snapshot() == GraphicsAdapterSnapshot{
-              .id = otherId,
-              .dedicatedVideoMemoryBytes = 24ull << 30,
-          },
-          "new adapter identity keeps previously confirmed VRAM");
+    GraphicsAdapterServiceTestAccess::ApplyCandidate(service,
+        GraphicsAdapterSnapshot{.id = otherId});
+    Check(service.Snapshot() ==
+              GraphicsAdapterSnapshot{
+                  .id = otherId,
+                  .dedicatedVideoMemoryBytes = 24ull << 30,
+              },
+        "new adapter identity keeps previously confirmed VRAM");
     Check(callbacks == 3, "adapter identity change notifies subscribers once");
 
     // A weaker dedicated figure from another adapter must not shrink capacity.
     // (Current identity is already otherId after the thrash publication above.)
     constexpr GraphicsAdapterId thrashId{.lowPart = 9, .highPart = 9};
-    GraphicsAdapterServiceTestAccess::ApplyCandidate(
-        service,
+    GraphicsAdapterServiceTestAccess::ApplyCandidate(service,
         GraphicsAdapterSnapshot{
             .id = thrashId,
             .dedicatedVideoMemoryBytes = 4ull << 30,
         });
-    Check(service.Snapshot() == GraphicsAdapterSnapshot{
-              .id = thrashId,
-              .dedicatedVideoMemoryBytes = 24ull << 30,
-          },
-          "cross-LUID weaker probe preserves the higher dedicated figure");
+    Check(service.Snapshot() ==
+              GraphicsAdapterSnapshot{
+                  .id = thrashId,
+                  .dedicatedVideoMemoryBytes = 24ull << 30,
+              },
+        "cross-LUID weaker probe preserves the higher dedicated figure");
     Check(callbacks == 4, "cross-LUID weaker publication notifies with sticky VRAM");
 
     // Repeating the weaker new LUID still cannot claim provenance and shrink it.
-    GraphicsAdapterServiceTestAccess::ApplyCandidate(
-        service,
+    GraphicsAdapterServiceTestAccess::ApplyCandidate(service,
         GraphicsAdapterSnapshot{
             .id = thrashId,
             .dedicatedVideoMemoryBytes = 8ull << 30,
         });
-    Check(service.Snapshot() == GraphicsAdapterSnapshot{
-              .id = thrashId,
-              .dedicatedVideoMemoryBytes = 24ull << 30,
-          },
-          "current identity alone does not grant capacity provenance");
+    Check(service.Snapshot() ==
+              GraphicsAdapterSnapshot{
+                  .id = thrashId,
+                  .dedicatedVideoMemoryBytes = 24ull << 30,
+              },
+        "current identity alone does not grant capacity provenance");
     Check(callbacks == 4, "deduplicated weak re-probe does not notify subscribers");
 
     // The adapter that supplied the retained capacity may correct it downward.
-    GraphicsAdapterServiceTestAccess::ApplyCandidate(
-        service,
+    GraphicsAdapterServiceTestAccess::ApplyCandidate(service,
         GraphicsAdapterSnapshot{
             .id = gameId,
             .dedicatedVideoMemoryBytes = 8ull << 30,
         });
-    Check(service.Snapshot() == GraphicsAdapterSnapshot{
-              .id = gameId,
-              .dedicatedVideoMemoryBytes = 8ull << 30,
-          },
-          "capacity source may correct its own retained figure");
+    Check(service.Snapshot() ==
+              GraphicsAdapterSnapshot{
+                  .id = gameId,
+                  .dedicatedVideoMemoryBytes = 8ull << 30,
+              },
+        "capacity source may correct its own retained figure");
     Check(callbacks == 5, "same-provenance correction notifies subscribers");
 
     // Empty dedicated on the source LUID still preserves confirmed capacity.
-    GraphicsAdapterServiceTestAccess::ApplyCandidate(
-        service, GraphicsAdapterSnapshot{.id = gameId});
-    Check(service.Snapshot() == GraphicsAdapterSnapshot{
-              .id = gameId,
-              .dedicatedVideoMemoryBytes = 8ull << 30,
-          },
-          "same-source empty probe preserves confirmed VRAM");
+    GraphicsAdapterServiceTestAccess::ApplyCandidate(service,
+        GraphicsAdapterSnapshot{.id = gameId});
+    Check(service.Snapshot() ==
+              GraphicsAdapterSnapshot{
+                  .id = gameId,
+                  .dedicatedVideoMemoryBytes = 8ull << 30,
+              },
+        "same-source empty probe preserves confirmed VRAM");
     Check(callbacks == 5, "same-source empty probe does not re-notify");
 
     subscription.Reset();
@@ -142,47 +143,44 @@ void TestGraphicsAdapterService() {
     {
         constexpr GraphicsAdapterId equalId{.lowPart = 10, .highPart = 1};
         constexpr GraphicsAdapterId strongerId{.lowPart = 11, .highPart = 1};
-        GraphicsAdapterServiceTestAccess::ApplyCandidate(
-            service,
+        GraphicsAdapterServiceTestAccess::ApplyCandidate(service,
             GraphicsAdapterSnapshot{
                 .id = gameId,
                 .dedicatedVideoMemoryBytes = 8ull << 30,
             });
-        GraphicsAdapterServiceTestAccess::ApplyCandidate(
-            service,
+        GraphicsAdapterServiceTestAccess::ApplyCandidate(service,
             GraphicsAdapterSnapshot{
                 .id = equalId,
                 .dedicatedVideoMemoryBytes = 8ull << 30,
             });
-        GraphicsAdapterServiceTestAccess::ApplyCandidate(
-            service,
+        GraphicsAdapterServiceTestAccess::ApplyCandidate(service,
             GraphicsAdapterSnapshot{
                 .id = equalId,
                 .dedicatedVideoMemoryBytes = 6ull << 30,
             });
-        Check(service.Snapshot() == GraphicsAdapterSnapshot{
-                  .id = equalId,
-                  .dedicatedVideoMemoryBytes = 6ull << 30,
-              },
-              "equal cross-LUID capacity transfers correction provenance");
+        Check(service.Snapshot() ==
+                  GraphicsAdapterSnapshot{
+                      .id = equalId,
+                      .dedicatedVideoMemoryBytes = 6ull << 30,
+                  },
+            "equal cross-LUID capacity transfers correction provenance");
 
-        GraphicsAdapterServiceTestAccess::ApplyCandidate(
-            service,
+        GraphicsAdapterServiceTestAccess::ApplyCandidate(service,
             GraphicsAdapterSnapshot{
                 .id = strongerId,
                 .dedicatedVideoMemoryBytes = 16ull << 30,
             });
-        GraphicsAdapterServiceTestAccess::ApplyCandidate(
-            service,
+        GraphicsAdapterServiceTestAccess::ApplyCandidate(service,
             GraphicsAdapterSnapshot{
                 .id = strongerId,
                 .dedicatedVideoMemoryBytes = 12ull << 30,
             });
-        Check(service.Snapshot() == GraphicsAdapterSnapshot{
-                  .id = strongerId,
-                  .dedicatedVideoMemoryBytes = 12ull << 30,
-              },
-              "stronger cross-LUID capacity becomes the correction source");
+        Check(service.Snapshot() ==
+                  GraphicsAdapterSnapshot{
+                      .id = strongerId,
+                      .dedicatedVideoMemoryBytes = 12ull << 30,
+                  },
+            "stronger cross-LUID capacity becomes the correction source");
         GraphicsAdapterServiceTestAccess::Publish(service, {});
     }
 
@@ -207,9 +205,8 @@ void TestGraphicsAdapterService() {
         });
         {
             std::unique_lock lock(orderMutex);
-            Check(orderCv.wait_for(
-                      lock, std::chrono::seconds{2}, [&] { return initialEntered; }),
-                  "initial adapter callback entered before ordered publication");
+            Check(orderCv.wait_for(lock, std::chrono::seconds{2}, [&] { return initialEntered; }),
+                "initial adapter callback entered before ordered publication");
         }
         const GraphicsAdapterSnapshot newer{
             .id = gameId,
@@ -225,10 +222,10 @@ void TestGraphicsAdapterService() {
             publicationReturned.set_value();
         });
         Check(publicationStartedFuture.wait_for(std::chrono::seconds{2}) ==
-                  std::future_status::ready &&
+                      std::future_status::ready &&
                   publicationFuture.wait_for(std::chrono::milliseconds{20}) ==
                       std::future_status::timeout,
-              "racing publication waits for initial callback serialization");
+            "racing publication waits for initial callback serialization");
         {
             std::lock_guard lock(orderMutex);
             releaseInitial = true;
@@ -240,7 +237,7 @@ void TestGraphicsAdapterService() {
             std::lock_guard lock(orderMutex);
             Check(observed.size() == 2 && observed.front() == GraphicsAdapterSnapshot{} &&
                       observed.back() == newer,
-                  "subscriber observes initial and racing snapshots in publication order");
+                "subscriber observes initial and racing snapshots in publication order");
         }
         ordered.Reset();
     }
@@ -263,12 +260,13 @@ void TestGraphicsAdapterService() {
                 ++cancelledCalls;
             }
         });
-        GraphicsAdapterServiceTestAccess::Publish(service, GraphicsAdapterSnapshot{
-            .id = gameId,
-            .dedicatedVideoMemoryBytes = 4ull << 30,
-        });
+        GraphicsAdapterServiceTestAccess::Publish(service,
+            GraphicsAdapterSnapshot{
+                .id = gameId,
+                .dedicatedVideoMemoryBytes = 4ull << 30,
+            });
         Check(firstCalls == 1 && cancelledCalls == 0,
-              "adapter callback can unsubscribe a later callback safely");
+            "adapter callback can unsubscribe a later callback safely");
         first.Reset();
     }
 
@@ -288,15 +286,16 @@ void TestGraphicsAdapterService() {
     });
 
     std::thread publisher([&] {
-        GraphicsAdapterServiceTestAccess::Publish(service, GraphicsAdapterSnapshot{
-            .id = gameId,
-            .dedicatedVideoMemoryBytes = 8ull << 30,
-        });
+        GraphicsAdapterServiceTestAccess::Publish(service,
+            GraphicsAdapterSnapshot{
+                .id = gameId,
+                .dedicatedVideoMemoryBytes = 8ull << 30,
+            });
     });
     {
         std::unique_lock lock(mutex);
         Check(cv.wait_for(lock, std::chrono::seconds{2}, [&] { return entered; }),
-              "adapter callback entered before unsubscribe barrier");
+            "adapter callback entered before unsubscribe barrier");
     }
     std::promise<void> resetStarted;
     std::promise<void> resetReturned;
@@ -307,11 +306,9 @@ void TestGraphicsAdapterService() {
         slow.Reset();
         resetReturned.set_value();
     });
-    Check(resetStartedFuture.wait_for(std::chrono::seconds{2}) ==
-              std::future_status::ready &&
-              resetFuture.wait_for(std::chrono::milliseconds{20}) ==
-                  std::future_status::timeout,
-          "unsubscribe waits for an in-flight callback");
+    Check(resetStartedFuture.wait_for(std::chrono::seconds{2}) == std::future_status::ready &&
+              resetFuture.wait_for(std::chrono::milliseconds{20}) == std::future_status::timeout,
+        "unsubscribe waits for an in-flight callback");
     {
         std::lock_guard lock(mutex);
         release = true;
@@ -319,9 +316,8 @@ void TestGraphicsAdapterService() {
     cv.notify_all();
     publisher.join();
     resetter.join();
-    Check(resetFuture.wait_for(std::chrono::seconds{2}) ==
-              std::future_status::ready,
-          "unsubscribe returns after the callback finishes");
+    Check(resetFuture.wait_for(std::chrono::seconds{2}) == std::future_status::ready,
+        "unsubscribe returns after the callback finishes");
     slow.Reset();
 
     // ReportAdapterId never performs DXGI work on the caller. Repeated reports
@@ -334,8 +330,7 @@ void TestGraphicsAdapterService() {
         bool firstEntered = false;
         bool releaseFirst = false;
         bool capacityPublished = false;
-        GraphicsAdapterServiceTestAccess::SetProbe(
-            service,
+        GraphicsAdapterServiceTestAccess::SetProbe(service,
             [&](GraphicsAdapterId id) -> std::optional<GraphicsAdapterSnapshot> {
                 std::unique_lock lock(probeMutex);
                 ++probeCalls;
@@ -362,24 +357,22 @@ void TestGraphicsAdapterService() {
         service.ReportAdapterId(gameId);
         {
             std::unique_lock lock(probeMutex);
-            Check(probeCv.wait_for(
-                      lock, std::chrono::seconds{2}, [&] { return firstEntered; }),
-                  "asynchronous adapter probe starts after identity publication");
+            Check(probeCv.wait_for(lock, std::chrono::seconds{2}, [&] { return firstEntered; }),
+                "asynchronous adapter probe starts after identity publication");
         }
         service.ReportAdapterId(gameId);
         service.ReportAdapterId(gameId);
         {
             std::lock_guard lock(probeMutex);
-            Check(probeCalls == 1,
-                  "same-LUID reports coalesce while a probe is in flight");
+            Check(probeCalls == 1, "same-LUID reports coalesce while a probe is in flight");
             releaseFirst = true;
         }
         probeCv.notify_all();
         {
             std::unique_lock lock(probeMutex);
-            Check(probeCv.wait_for(
-                      lock, std::chrono::seconds{2}, [&] { return capacityPublished; }),
-                  "transient probe failure retries and eventually publishes VRAM");
+            Check(
+                probeCv.wait_for(lock, std::chrono::seconds{2}, [&] { return capacityPublished; }),
+                "transient probe failure retries and eventually publishes VRAM");
             Check(probeCalls == 2, "successful retry completes without duplicate probes");
         }
         asyncSubscription.Reset();
@@ -393,8 +386,7 @@ void TestGraphicsAdapterService() {
         constexpr GraphicsAdapterId weakerId{.lowPart = 32, .highPart = 1};
         std::atomic<int> sourceCalls{0};
         std::atomic<int> weakerCalls{0};
-        GraphicsAdapterServiceTestAccess::SetProbe(
-            service,
+        GraphicsAdapterServiceTestAccess::SetProbe(service,
             [&](GraphicsAdapterId id) -> std::optional<GraphicsAdapterSnapshot> {
                 if (id == sourceId) {
                     sourceCalls.fetch_add(1, std::memory_order_relaxed);
@@ -411,45 +403,49 @@ void TestGraphicsAdapterService() {
             });
 
         service.ReportAdapterId(sourceId);
-        Check(GraphicsAdapterServiceTestAccess::WaitForCompletedProbe(
-                  service, sourceId, std::chrono::seconds{2}),
-              "source adapter probe completes within the bounded wait");
-        Check(service.Snapshot() == GraphicsAdapterSnapshot{
-                  .id = sourceId,
-                  .dedicatedVideoMemoryBytes = 24ull << 30,
-              },
-              "source adapter publishes its confirmed capacity");
+        Check(GraphicsAdapterServiceTestAccess::WaitForCompletedProbe(service,
+                  sourceId,
+                  std::chrono::seconds{2}),
+            "source adapter probe completes within the bounded wait");
+        Check(service.Snapshot() ==
+                  GraphicsAdapterSnapshot{
+                      .id = sourceId,
+                      .dedicatedVideoMemoryBytes = 24ull << 30,
+                  },
+            "source adapter publishes its confirmed capacity");
 
         service.ReportAdapterId(weakerId);
-        Check(service.Snapshot() == GraphicsAdapterSnapshot{
-                  .id = weakerId,
-                  .dedicatedVideoMemoryBytes = 24ull << 30,
-              },
-              "identity change synchronously retains source capacity");
-        Check(GraphicsAdapterServiceTestAccess::WaitForCompletedProbe(
-                  service, weakerId, std::chrono::seconds{2}),
-              "weaker adapter probe completes within the bounded wait");
-        Check(service.Snapshot() == GraphicsAdapterSnapshot{
-                  .id = weakerId,
-                  .dedicatedVideoMemoryBytes = 24ull << 30,
-              } &&
-                  GraphicsAdapterServiceTestAccess::HasCompletedProbe(
-                      service, weakerId) &&
+        Check(service.Snapshot() ==
+                  GraphicsAdapterSnapshot{
+                      .id = weakerId,
+                      .dedicatedVideoMemoryBytes = 24ull << 30,
+                  },
+            "identity change synchronously retains source capacity");
+        Check(GraphicsAdapterServiceTestAccess::WaitForCompletedProbe(service,
+                  weakerId,
+                  std::chrono::seconds{2}),
+            "weaker adapter probe completes within the bounded wait");
+        Check(service.Snapshot() ==
+                      GraphicsAdapterSnapshot{
+                          .id = weakerId,
+                          .dedicatedVideoMemoryBytes = 24ull << 30,
+                      } &&
+                  GraphicsAdapterServiceTestAccess::HasCompletedProbe(service, weakerId) &&
                   sourceCalls.load(std::memory_order_relaxed) == 1 &&
                   weakerCalls.load(std::memory_order_relaxed) == 1,
-              "completed weaker cross-LUID probe preserves source capacity");
+            "completed weaker cross-LUID probe preserves source capacity");
 
-        GraphicsAdapterServiceTestAccess::ApplyCandidate(
-            service,
+        GraphicsAdapterServiceTestAccess::ApplyCandidate(service,
             GraphicsAdapterSnapshot{
                 .id = sourceId,
                 .dedicatedVideoMemoryBytes = 12ull << 30,
             });
-        Check(service.Snapshot() == GraphicsAdapterSnapshot{
-                  .id = sourceId,
-                  .dedicatedVideoMemoryBytes = 12ull << 30,
-              },
-              "originating adapter may later correct retained capacity downward");
+        Check(service.Snapshot() ==
+                  GraphicsAdapterSnapshot{
+                      .id = sourceId,
+                      .dedicatedVideoMemoryBytes = 12ull << 30,
+                  },
+            "originating adapter may later correct retained capacity downward");
     }
 
     // A LUID change supersedes an older in-flight result. The single worker
@@ -464,8 +460,7 @@ void TestGraphicsAdapterService() {
         bool releaseOld = false;
         std::atomic<int> oldCalls{0};
         std::atomic<int> newCalls{0};
-        GraphicsAdapterServiceTestAccess::SetProbe(
-            service,
+        GraphicsAdapterServiceTestAccess::SetProbe(service,
             [&](GraphicsAdapterId id) -> std::optional<GraphicsAdapterSnapshot> {
                 if (id == oldId) {
                     std::unique_lock lock(probeMutex);
@@ -492,9 +487,8 @@ void TestGraphicsAdapterService() {
         service.ReportAdapterId(oldId);
         {
             std::unique_lock lock(probeMutex);
-            Check(probeCv.wait_for(
-                      lock, std::chrono::seconds{2}, [&] { return oldEntered; }),
-                  "old adapter probe enters before identity replacement");
+            Check(probeCv.wait_for(lock, std::chrono::seconds{2}, [&] { return oldEntered; }),
+                "old adapter probe enters before identity replacement");
         }
         service.ReportAdapterId(newId);
         {
@@ -503,14 +497,14 @@ void TestGraphicsAdapterService() {
         }
         probeCv.notify_all();
 
-        const bool newPublished =
-            GraphicsAdapterServiceTestAccess::WaitForCompletedProbe(
-                service, newId, std::chrono::seconds{2}) &&
-            service.Snapshot().id == newId &&
-            service.Snapshot().dedicatedVideoMemoryBytes == (8ull << 30);
+        const bool newPublished = GraphicsAdapterServiceTestAccess::WaitForCompletedProbe(service,
+                                      newId,
+                                      std::chrono::seconds{2}) &&
+                                  service.Snapshot().id == newId &&
+                                  service.Snapshot().dedicatedVideoMemoryBytes == (8ull << 30);
         Check(newPublished && oldCalls.load(std::memory_order_relaxed) == 1 &&
                   newCalls.load(std::memory_order_relaxed) == 1,
-              "new LUID wins and stale probe capacity is discarded");
+            "new LUID wins and stale probe capacity is discarded");
     }
 
     // A successful UMA/software classification is complete even though the
@@ -520,8 +514,7 @@ void TestGraphicsAdapterService() {
         std::mutex completionMutex;
         std::condition_variable completionCv;
         int probeCalls = 0;
-        GraphicsAdapterServiceTestAccess::SetProbe(
-            service,
+        GraphicsAdapterServiceTestAccess::SetProbe(service,
             [&](GraphicsAdapterId id) -> std::optional<GraphicsAdapterSnapshot> {
                 {
                     std::lock_guard lock(completionMutex);
@@ -533,21 +526,19 @@ void TestGraphicsAdapterService() {
         service.ReportAdapterId(gameId);
         {
             std::unique_lock lock(completionMutex);
-            Check(completionCv.wait_for(
-                      lock,
+            Check(completionCv.wait_for(lock,
                       std::chrono::seconds{2},
                       [&] { return probeCalls == 1; }),
-                  "no-dedicated probe completes within the bounded wait");
+                "no-dedicated probe completes within the bounded wait");
         }
         service.ReportAdapterId(gameId);
         {
             std::unique_lock lock(completionMutex);
-            const bool retried = completionCv.wait_for(
-                lock,
-                std::chrono::milliseconds{300},
-                [&] { return probeCalls > 1; });
+            const bool retried = completionCv.wait_for(lock, std::chrono::milliseconds{300}, [&] {
+                return probeCalls > 1;
+            });
             Check(!retried && probeCalls == 1,
-                  "known no-dedicated result does not retry as a transient failure");
+                "known no-dedicated result does not retry as a transient failure");
         }
     }
 
@@ -562,8 +553,7 @@ void TestGraphicsAdapterService() {
         std::promise<void> stopFinished;
         auto stopStartedFuture = stopStarted.get_future();
         auto stopFuture = stopFinished.get_future();
-        GraphicsAdapterServiceTestAccess::SetProbe(
-            service,
+        GraphicsAdapterServiceTestAccess::SetProbe(service,
             [&](GraphicsAdapterId id) -> std::optional<GraphicsAdapterSnapshot> {
                 std::unique_lock lock(probeMutex);
                 probeEntered = true;
@@ -574,29 +564,25 @@ void TestGraphicsAdapterService() {
         service.ReportAdapterId(gameId);
         {
             std::unique_lock lock(probeMutex);
-            Check(probeCv.wait_for(
-                      lock, std::chrono::seconds{2}, [&] { return probeEntered; }),
-                  "adapter probe enters before Stop barrier");
+            Check(probeCv.wait_for(lock, std::chrono::seconds{2}, [&] { return probeEntered; }),
+                "adapter probe enters before Stop barrier");
         }
         std::thread stopper([&] {
             stopStarted.set_value();
             service.Stop();
             stopFinished.set_value();
         });
-        Check(stopStartedFuture.wait_for(std::chrono::seconds{2}) ==
-                  std::future_status::ready &&
-                  stopFuture.wait_for(std::chrono::milliseconds{20}) ==
-                      std::future_status::timeout,
-              "GraphicsAdapterService::Stop waits for in-flight probe");
+        Check(stopStartedFuture.wait_for(std::chrono::seconds{2}) == std::future_status::ready &&
+                  stopFuture.wait_for(std::chrono::milliseconds{20}) == std::future_status::timeout,
+            "GraphicsAdapterService::Stop waits for in-flight probe");
         {
             std::lock_guard lock(probeMutex);
             releaseProbe = true;
         }
         probeCv.notify_all();
         stopper.join();
-        Check(stopFuture.wait_for(std::chrono::seconds{2}) ==
-                  std::future_status::ready,
-              "GraphicsAdapterService::Stop returns after probe completion");
+        Check(stopFuture.wait_for(std::chrono::seconds{2}) == std::future_status::ready,
+            "GraphicsAdapterService::Stop returns after probe completion");
     }
 
     GraphicsAdapterServiceTestAccess::Reset(service);
