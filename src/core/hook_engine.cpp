@@ -2,9 +2,12 @@
 
 #include "detour_gate.hpp"
 #include "gateway_allocator.hpp"
-#include "instruction_relocator.hpp"
+#include "hook.hpp"
 #include "hook_transaction.hpp"
+#include "hook_types.hpp"
+#include "instruction_relocator.hpp"
 #include "logging.hpp"
+#include "memory_scanner.hpp"
 #include "scoped_virtual_protect.hpp"
 #include "thread_suspender.hpp"
 
@@ -12,8 +15,21 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
+#include <exception>
+#include <expected>
+#include <flat_map>
 #include <format>
+#include <functional>
+#include <initializer_list>
+#include <iterator>
+#include <optional>
+#include <span>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 namespace jst::core {
 
@@ -22,8 +38,7 @@ namespace {
 constexpr size_t kRelativeJumpSize = 5;
 constexpr size_t kAbsoluteJumpSize = 14;
 
-void WriteGuardedReturningCall(
-    std::span<std::byte> destination,
+void WriteGuardedReturningCall(std::span<std::byte> destination,
     uintptr_t gateState,
     uintptr_t detour,
     uintptr_t continuation) {
@@ -54,9 +69,9 @@ void WriteGuardedReturningCall(
     // observes the closed state and bypasses DLL code entirely.
     emitMovR11(gateState);
     const size_t retryOffset = cursor;
-    emitBytes({0x41, 0x8B, 0x03});             // mov eax, [r11]
-    emitBytes({0xA8, 0x01});                   // test al, 1
-    emitByte(0x74);                            // je bypass
+    emitBytes({0x41, 0x8B, 0x03}); // mov eax, [r11]
+    emitBytes({0xA8, 0x01});       // test al, 1
+    emitByte(0x74);                // je bypass
     const size_t bypassDisplacement = cursor++;
     emitBytes({0x44, 0x8D, 0x50, 0x02});       // lea r10d, [rax+2]
     emitBytes({0xF0, 0x45, 0x0F, 0xB1, 0x13}); // lock cmpxchg [r11], r10d
@@ -66,35 +81,34 @@ void WriteGuardedReturningCall(
     // This guarded mode is deliberately limited to returning void detours with
     // at most four register arguments. The 0x28-byte frame provides shadow
     // space and preserves Windows x64 stack alignment.
-    emitBytes({0x48, 0x83, 0xEC, 0x28});       // sub rsp, 28h
+    emitBytes({0x48, 0x83, 0xEC, 0x28}); // sub rsp, 28h
     emitMovRax(detour);
-    emitBytes({0xFF, 0xD0});                   // call rax
-    emitBytes({0x48, 0x83, 0xC4, 0x28});       // add rsp, 28h
+    emitBytes({0xFF, 0xD0});             // call rax
+    emitBytes({0x48, 0x83, 0xC4, 0x28}); // add rsp, 28h
 
     emitMovR11(gateState);
     emitBytes({0xF0, 0x41, 0x83, 0x2B, 0x02}); // lock sub dword ptr [r11], 2
     // With admission open the remaining state is at least 1. During shutdown
     // only the last active detour reaches zero and needs to wake the waiter.
-    emitByte(0x75);                            // jne return
+    emitByte(0x75); // jne return
     const size_t returnDisplacement = cursor++;
-    emitBytes({0x48, 0x83, 0xEC, 0x28});       // sub rsp, 28h
-    emitBytes({0x4C, 0x89, 0xD9});             // mov rcx, r11
+    emitBytes({0x48, 0x83, 0xEC, 0x28}); // sub rsp, 28h
+    emitBytes({0x4C, 0x89, 0xD9});       // mov rcx, r11
     emitMovRax(reinterpret_cast<uintptr_t>(&::WakeByAddressAll));
-    emitBytes({0xFF, 0xD0});                   // call rax
-    emitBytes({0x48, 0x83, 0xC4, 0x28});       // add rsp, 28h
+    emitBytes({0xFF, 0xD0});             // call rax
+    emitBytes({0x48, 0x83, 0xC4, 0x28}); // add rsp, 28h
     const size_t returnOffset = cursor;
-    emitByte(0xC3);                            // ret
+    emitByte(0xC3); // ret
 
     const size_t bypassOffset = cursor;
     emitMovRax(continuation);
-    emitBytes({0xFF, 0xE0});                   // jmp rax
+    emitBytes({0xFF, 0xE0}); // jmp rax
 
     const auto patchRel8 = [&](size_t displacementOffset, size_t target) {
         const ptrdiff_t displacement =
-            static_cast<ptrdiff_t>(target) -
-            static_cast<ptrdiff_t>(displacementOffset + 1);
-        destination[displacementOffset] = static_cast<std::byte>(
-            static_cast<uint8_t>(static_cast<int8_t>(displacement)));
+            static_cast<ptrdiff_t>(target) - static_cast<ptrdiff_t>(displacementOffset + 1);
+        destination[displacementOffset] =
+            static_cast<std::byte>(static_cast<uint8_t>(static_cast<int8_t>(displacement)));
     };
     patchRel8(bypassDisplacement, bypassOffset);
     patchRel8(retryDisplacement, retryOffset);
@@ -113,44 +127,95 @@ void LogSuspenderWarning(std::string_view operation) {
 // Hook implementation
 // -----------------------------------------------------------------------------
 
-Hook::Hook(HookSiteSpec spec,
-           ParsedPattern pattern,
-           int32_t patternOffset,
-           uintptr_t detour)
+Hook::Hook(HookSiteSpec spec, ParsedPattern pattern, int32_t patternOffset, uintptr_t detour)
     : m_spec(std::move(spec)),
       m_parsedPattern(std::move(pattern)),
       m_patternOffset(patternOffset),
-      m_detour(detour) {}
+      m_detour(detour) {
+}
 
 Hook::Hook(HookSiteSpec spec, uintptr_t targetRva, uintptr_t detour)
-    : m_spec(std::move(spec)), m_target(targetRva), m_detour(detour) {}
+    : m_spec(std::move(spec)),
+      m_target(targetRva),
+      m_detour(detour) {
+}
+
+Hook::Hook(Hook&& other) noexcept
+    : m_spec(std::move(other.m_spec)),
+      m_parsedPattern(std::move(other.m_parsedPattern)),
+      m_patternOffset(other.m_patternOffset),
+      m_target(std::exchange(other.m_target, 0)),
+      m_detour(std::exchange(other.m_detour, 0)),
+      m_gateway(std::move(other.m_gateway)),
+      m_continuationGateway(std::move(other.m_continuationGateway)),
+      m_originalBytes(other.m_originalBytes),
+      m_originalBytesLength(std::exchange(other.m_originalBytesLength, 0)),
+      m_overwriteLength(std::exchange(other.m_overwriteLength, 0)),
+      m_resumeAddress(std::exchange(other.m_resumeAddress, 0)),
+      m_originalProtection(std::exchange(other.m_originalProtection, 0)),
+      m_cachedRel32(std::exchange(other.m_cachedRel32, std::nullopt)),
+      m_prepared(std::exchange(other.m_prepared, false)),
+      m_installed(std::exchange(other.m_installed, false)),
+      m_installRollbackPending(std::exchange(other.m_installRollbackPending, false)) {
+}
+
+Hook& Hook::operator=(Hook&& other) noexcept {
+    if (this != &other) {
+        UninstallNoexcept("Hook::operator=");
+        m_spec = std::move(other.m_spec);
+        m_parsedPattern = std::move(other.m_parsedPattern);
+        m_patternOffset = other.m_patternOffset;
+        m_target = std::exchange(other.m_target, 0);
+        m_detour = std::exchange(other.m_detour, 0);
+        m_gateway = std::move(other.m_gateway);
+        m_continuationGateway = std::move(other.m_continuationGateway);
+        m_originalBytes = other.m_originalBytes;
+        m_originalBytesLength = std::exchange(other.m_originalBytesLength, 0);
+        m_overwriteLength = std::exchange(other.m_overwriteLength, 0);
+        m_resumeAddress = std::exchange(other.m_resumeAddress, 0);
+        m_originalProtection = std::exchange(other.m_originalProtection, 0);
+        m_cachedRel32 = std::exchange(other.m_cachedRel32, std::nullopt);
+        m_prepared = std::exchange(other.m_prepared, false);
+        m_installed = std::exchange(other.m_installed, false);
+        m_installRollbackPending = std::exchange(other.m_installRollbackPending, false);
+    }
+    return *this;
+}
+
+void Hook::UninstallNoexcept(const char* context) noexcept {
+    if (!m_installed && !m_installRollbackPending) {
+        return;
+    }
+    try {
+        if (auto removed = Uninstall(); !removed) {
+            ReportSuppressedException(context, removed.error().message.c_str());
+        }
+    } catch (const std::exception& error) {
+        ReportSuppressedException(context, error.what());
+    } catch (...) {
+        ReportSuppressedException(context, nullptr);
+    }
+}
 
 Hook::~Hook() {
-    if (m_installed) {
-        (void)Uninstall();
-    }
+    UninstallNoexcept("Hook::~Hook");
 }
 
 std::expected<void, HookError> Hook::ResolveAddress() {
     if (IsPatternHook()) {
-        return std::unexpected(MakeError(
-            HookErrorCode::InvalidState,
+        return std::unexpected(MakeError(HookErrorCode::InvalidState,
             Name(),
             "ResolveAddress called for a pattern-based hook"));
     }
 
     auto module = GetGameModuleInfo();
     if (!module) {
-        return std::unexpected(MakeError(
-            HookErrorCode::InvalidState,
-            Name(),
-            "Failed to query the game module"));
+        return std::unexpected(
+            MakeError(HookErrorCode::InvalidState, Name(), "Failed to query the game module"));
     }
     if (m_target == 0) {
-        return std::unexpected(MakeError(
-            HookErrorCode::InvalidState,
-            Name(),
-            "Address hook RVA must be non-zero"));
+        return std::unexpected(
+            MakeError(HookErrorCode::InvalidState, Name(), "Address hook RVA must be non-zero"));
     }
 
     m_target += module->base;
@@ -159,42 +224,36 @@ std::expected<void, HookError> Hook::ResolveAddress() {
 
 std::expected<void, HookError> Hook::FinalizeResolve(uintptr_t matchAddress) {
     if (!IsPatternHook()) {
-        return std::unexpected(MakeError(
-            HookErrorCode::InvalidState,
+        return std::unexpected(MakeError(HookErrorCode::InvalidState,
             Name(),
             "FinalizeResolve called for an address-based hook"));
     }
 
     auto module = GetGameModuleInfo();
     if (!module) {
-        return std::unexpected(MakeError(
-            HookErrorCode::InvalidState,
-            Name(),
-            "Failed to query the game module"));
+        return std::unexpected(
+            MakeError(HookErrorCode::InvalidState, Name(), "Failed to query the game module"));
     }
 
     m_target = matchAddress + m_patternOffset;
     return FinalizeTarget(module->base, module->base + module->size);
 }
 
-std::expected<void, HookError>
-Hook::FinalizeTarget(uintptr_t moduleBase, uintptr_t moduleEnd) {
+std::expected<void, HookError> Hook::FinalizeTarget(uintptr_t moduleBase, uintptr_t moduleEnd) {
     if (m_target < moduleBase || m_target >= moduleEnd || m_detour == 0) {
-        return std::unexpected(MakeError(
-            HookErrorCode::InvalidState,
+        return std::unexpected(MakeError(HookErrorCode::InvalidState,
             Name(),
             std::format("Invalid target 0x{:X} or detour 0x{:X}", m_target, m_detour)));
     }
     if (m_spec.minimumOverwriteLength < kRelativeJumpSize) {
-        return std::unexpected(MakeError(
-            HookErrorCode::InsufficientPatchWindow,
+        return std::unexpected(MakeError(HookErrorCode::InsufficientPatchWindow,
             Name(),
             std::format("Minimum overwrite length {} is smaller than the {}-byte splice",
-                        m_spec.minimumOverwriteLength, kRelativeJumpSize)));
+                m_spec.minimumOverwriteLength,
+                kRelativeJumpSize)));
     }
 
-    const size_t available =
-        std::min<size_t>(kOriginalBytesCapacity, moduleEnd - m_target);
+    const size_t available = std::min<size_t>(kOriginalBytesCapacity, moduleEnd - m_target);
     auto measured = detail::MeasureInstructionWindow(
         std::span<const std::byte>(reinterpret_cast<const std::byte*>(m_target), available),
         m_spec.minimumOverwriteLength,
@@ -203,11 +262,11 @@ Hook::FinalizeTarget(uintptr_t moduleBase, uintptr_t moduleEnd) {
         return std::unexpected(std::move(measured).error());
     }
     if (*measured > kOriginalBytesCapacity) {
-        return std::unexpected(MakeError(
-            HookErrorCode::InsufficientPatchWindow,
+        return std::unexpected(MakeError(HookErrorCode::InsufficientPatchWindow,
             Name(),
             std::format("Overwrite window {} exceeds the {}-byte limit",
-                        *measured, kOriginalBytesCapacity)));
+                *measured,
+                kOriginalBytesCapacity)));
     }
 
     m_overwriteLength = *measured;
@@ -220,8 +279,7 @@ Hook::FinalizeTarget(uintptr_t moduleBase, uintptr_t moduleEnd) {
     }
     m_gateway = std::move(*gateway);
 
-    if (m_spec.detourGate &&
-        m_spec.continuation == HookContinuation::ReplayOriginal) {
+    if (m_spec.detourGate && m_spec.continuation == HookContinuation::ReplayOriginal) {
         auto continuationGateway = AllocateGateway(Name());
         if (!continuationGateway) {
             return std::unexpected(std::move(continuationGateway).error());
@@ -236,8 +294,7 @@ Hook::FinalizeTarget(uintptr_t moduleBase, uintptr_t moduleEnd) {
     }
     m_cachedRel32 = *displacement;
 
-    JST_LOG_INFO(
-        "Resolved hook '{}' | group='{}' | target=0x{:X} | window={} | continuation={}",
+    JST_LOG_INFO("Resolved hook '{}' | group='{}' | target=0x{:X} | window={} | continuation={}",
         Name(),
         Group(),
         m_target,
@@ -253,9 +310,8 @@ uintptr_t Hook::ContinuationAddress() const noexcept {
     if (m_spec.continuation == HookContinuation::Resume) {
         return m_resumeAddress;
     }
-    return m_spec.detourGate
-        ? m_continuationGateway.Address()
-        : m_gateway.Address() + kAbsoluteJumpSize;
+    return m_spec.detourGate ? m_continuationGateway.Address()
+                             : m_gateway.Address() + kAbsoluteJumpSize;
 }
 
 std::expected<void, HookError> Hook::ValidatePrepare() {
@@ -263,35 +319,32 @@ std::expected<void, HookError> Hook::ValidatePrepare() {
         return {};
     }
     if (!IsResolved() || !m_gateway.Valid()) {
-        return std::unexpected(MakeError(
-            HookErrorCode::InvalidState,
+        return std::unexpected(MakeError(HookErrorCode::InvalidState,
             Name(),
             "Hook must be resolved before it can be prepared"));
     }
 
     if (m_spec.detourGate && m_spec.detourGate->StateAddress() == 0) {
-        return std::unexpected(MakeError(
-            HookErrorCode::InvalidState,
+        return std::unexpected(MakeError(HookErrorCode::InvalidState,
             Name(),
             "Guarded detour gate must be opened before hook preparation"));
     }
 
     if (m_spec.continuation == HookContinuation::ReplayOriginal) {
         if (m_spec.detourGate && !m_continuationGateway.Valid()) {
-            return std::unexpected(MakeError(
-                HookErrorCode::InvalidState,
+            return std::unexpected(MakeError(HookErrorCode::InvalidState,
                 Name(),
                 "Guarded replay hook is missing its continuation gateway"));
         }
-        const size_t relocatedCapacity = m_spec.detourGate
-            ? m_continuationGateway.Bytes().size() - kAbsoluteJumpSize
-            : m_gateway.Bytes().size() - 2 * kAbsoluteJumpSize;
+        const size_t relocatedCapacity =
+            m_spec.detourGate ? m_continuationGateway.Bytes().size() - kAbsoluteJumpSize
+                              : m_gateway.Bytes().size() - 2 * kAbsoluteJumpSize;
         const uintptr_t relocatedAddress = m_spec.detourGate
-            ? m_continuationGateway.Address()
-            : m_gateway.Address() + kAbsoluteJumpSize;
+                                               ? m_continuationGateway.Address()
+                                               : m_gateway.Address() + kAbsoluteJumpSize;
         auto relocated = detail::RelocateInstructions(
             std::span<const std::byte>(reinterpret_cast<const std::byte*>(m_target),
-                                       m_overwriteLength),
+                m_overwriteLength),
             m_target,
             relocatedAddress,
             relocatedCapacity,
@@ -302,8 +355,7 @@ std::expected<void, HookError> Hook::ValidatePrepare() {
 
         const size_t resumeJumpOffset = kAbsoluteJumpSize + relocated->size();
         if (resumeJumpOffset + kAbsoluteJumpSize > m_gateway.Bytes().size()) {
-            return std::unexpected(MakeError(
-                HookErrorCode::TrampolineCapacityExceeded,
+            return std::unexpected(MakeError(HookErrorCode::TrampolineCapacityExceeded,
                 Name(),
                 "Relocated instructions and resume jump exceed the gateway slot"));
         }
@@ -323,37 +375,28 @@ std::expected<void, HookError> Hook::Prepare() {
     }
 
     MEMORY_BASIC_INFORMATION memoryInfo{};
-    if (VirtualQuery(reinterpret_cast<const void*>(m_target),
-                     &memoryInfo,
-                     sizeof(memoryInfo)) != sizeof(memoryInfo) ||
+    if (VirtualQuery(reinterpret_cast<const void*>(m_target), &memoryInfo, sizeof(memoryInfo)) !=
+            sizeof(memoryInfo) ||
         memoryInfo.State != MEM_COMMIT) {
-        return std::unexpected(MakeError(
-            HookErrorCode::ProtectionFailure,
+        return std::unexpected(MakeError(HookErrorCode::ProtectionFailure,
             Name(),
             "Failed to query splice-site memory protection"));
     }
     m_originalProtection = memoryInfo.Protect;
 
-    std::memcpy(m_originalBytes.data(),
-                reinterpret_cast<const void*>(m_target),
-                m_overwriteLength);
+    std::memcpy(m_originalBytes.data(), reinterpret_cast<const void*>(m_target), m_overwriteLength);
     m_originalBytesLength = static_cast<uint8_t>(m_overwriteLength);
 
     auto gateway = m_gateway.Bytes();
     std::fill(gateway.begin(), gateway.end(), std::byte{0xCC});
 
     if (m_spec.continuation == HookContinuation::ReplayOriginal) {
-        auto continuationGateway = m_spec.detourGate
-            ? m_continuationGateway.Bytes()
-            : gateway.subspan(kAbsoluteJumpSize);
+        auto continuationGateway =
+            m_spec.detourGate ? m_continuationGateway.Bytes() : gateway.subspan(kAbsoluteJumpSize);
         if (m_spec.detourGate) {
-            std::fill(
-                continuationGateway.begin(),
-                continuationGateway.end(),
-                std::byte{0xCC});
+            std::fill(continuationGateway.begin(), continuationGateway.end(), std::byte{0xCC});
         }
-        const size_t relocatedCapacity =
-            continuationGateway.size() - kAbsoluteJumpSize;
+        const size_t relocatedCapacity = continuationGateway.size() - kAbsoluteJumpSize;
         auto relocated = detail::RelocateInstructions(
             std::span<const std::byte>(m_originalBytes.data(), m_originalBytesLength),
             m_target,
@@ -364,19 +407,14 @@ std::expected<void, HookError> Hook::Prepare() {
             return std::unexpected(std::move(relocated).error());
         }
 
-        std::copy(
-            relocated->begin(),
-            relocated->end(),
-            continuationGateway.begin());
+        std::copy(relocated->begin(), relocated->end(), continuationGateway.begin());
         const size_t resumeJumpOffset = relocated->size();
-        WriteAbsoluteJump(
-            continuationGateway.subspan(resumeJumpOffset, kAbsoluteJumpSize),
+        WriteAbsoluteJump(continuationGateway.subspan(resumeJumpOffset, kAbsoluteJumpSize),
             m_resumeAddress);
     }
 
     if (m_spec.detourGate) {
-        WriteGuardedReturningCall(
-            gateway,
+        WriteGuardedReturningCall(gateway,
             m_spec.detourGate->StateAddress(),
             m_detour,
             ContinuationAddress());
@@ -388,33 +426,28 @@ std::expected<void, HookError> Hook::Prepare() {
     return {};
 }
 
-std::expected<void, HookError>
-Hook::WriteTarget(std::span<const std::byte> bytes) {
+std::expected<void, HookError> Hook::WriteTarget(std::span<const std::byte> bytes) {
     if (bytes.size() != m_overwriteLength || m_originalProtection == 0) {
-        return std::unexpected(MakeError(
-            HookErrorCode::InvalidState,
-            Name(),
-            "Invalid protected-write state"));
+        return std::unexpected(
+            MakeError(HookErrorCode::InvalidState, Name(), "Invalid protected-write state"));
     }
 
-    ScopedVirtualProtect protection(
-        reinterpret_cast<void*>(m_target), m_overwriteLength, PAGE_EXECUTE_READWRITE);
+    ScopedVirtualProtect protection(reinterpret_cast<void*>(m_target),
+        m_overwriteLength,
+        PAGE_EXECUTE_READWRITE);
     if (!protection.Active()) {
-        return std::unexpected(MakeError(
-            HookErrorCode::ProtectionFailure,
+        return std::unexpected(MakeError(HookErrorCode::ProtectionFailure,
             Name(),
-            std::format("Failed to make splice site writable (Win32 error {})",
-                        GetLastError())));
+            std::format("Failed to make splice site writable (Win32 error {})", GetLastError())));
     }
 
     std::memcpy(reinterpret_cast<void*>(m_target), bytes.data(), bytes.size());
 
     if (!protection.FlushInstructionCache()) {
-        return std::unexpected(MakeError(
-            HookErrorCode::CacheFlushFailure,
+        return std::unexpected(MakeError(HookErrorCode::CacheFlushFailure,
             Name(),
             std::format("Failed to flush splice-site instructions (Win32 error {})",
-                        GetLastError())));
+                GetLastError())));
     }
     return {};
 }
@@ -424,15 +457,13 @@ std::expected<void, HookError> Hook::Install() {
         return {};
     }
     if (!m_prepared) {
-        return std::unexpected(MakeError(
-            HookErrorCode::InvalidState,
+        return std::unexpected(MakeError(HookErrorCode::InvalidState,
             Name(),
             "Hook must be prepared before installation"));
     }
 
     if (!m_cachedRel32) {
-        return std::unexpected(MakeError(
-            HookErrorCode::InvalidState,
+        return std::unexpected(MakeError(HookErrorCode::InvalidState,
             Name(),
             "Hook is missing a cached rel32 displacement"));
     }
@@ -442,11 +473,10 @@ std::expected<void, HookError> Hook::Install() {
     patch[0] = std::byte{0xE9};
     std::memcpy(patch.data() + 1, &*m_cachedRel32, sizeof(*m_cachedRel32));
 
-    auto result = WriteTarget(
-        std::span<const std::byte>(patch.data(), m_overwriteLength));
+    auto result = WriteTarget(std::span<const std::byte>(patch.data(), m_overwriteLength));
     if (!result) {
-        auto rollback = WriteTarget(
-            std::span<const std::byte>(m_originalBytes.data(), m_originalBytesLength));
+        auto rollback =
+            WriteTarget(std::span<const std::byte>(m_originalBytes.data(), m_originalBytesLength));
         if (!rollback) {
             m_installRollbackPending = true;
             return rollback;
@@ -464,8 +494,8 @@ std::expected<void, HookError> Hook::Uninstall() {
         return {};
     }
 
-    auto result = WriteTarget(
-        std::span<const std::byte>(m_originalBytes.data(), m_originalBytesLength));
+    auto result =
+        WriteTarget(std::span<const std::byte>(m_originalBytes.data(), m_originalBytesLength));
     if (!result) {
         return result;
     }
@@ -474,31 +504,36 @@ std::expected<void, HookError> Hook::Uninstall() {
     return {};
 }
 
+HookEngine::~HookEngine() {
+    try {
+        Shutdown();
+    } catch (const std::exception& error) {
+        ReportSuppressedException("HookEngine::~HookEngine", error.what());
+    } catch (...) {
+        ReportSuppressedException("HookEngine::~HookEngine", nullptr);
+    }
+}
+
 void HookEngine::Shutdown() {
     UninstallAll();
     m_hooks.clear();
 }
 
-std::expected<void, HookError>
-HookEngine::RegisterPatternHook(HookSiteSpec spec,
-                                std::string_view pattern,
-                                int32_t offset,
-                                uintptr_t detour) {
+std::expected<void, HookError> HookEngine::RegisterPatternHook(HookSiteSpec spec,
+    std::string_view pattern,
+    int32_t offset,
+    uintptr_t detour) {
     auto parsed = ParsePattern(pattern);
     if (!parsed) {
-        return std::unexpected(MakeError(
-            HookErrorCode::DecodeFailed,
+        return std::unexpected(MakeError(HookErrorCode::DecodeFailed,
             spec.name,
             std::format("Pattern parse failed: {}", parsed.error())));
     }
-    return InsertHook(
-        Hook(std::move(spec), std::move(*parsed), offset, detour));
+    return InsertHook(Hook(std::move(spec), std::move(*parsed), offset, detour));
 }
 
 std::expected<void, HookError>
-HookEngine::RegisterAddressHook(HookSiteSpec spec,
-                                uintptr_t targetRva,
-                                uintptr_t detour) {
+HookEngine::RegisterAddressHook(HookSiteSpec spec, uintptr_t targetRva, uintptr_t detour) {
     Hook hook(std::move(spec), targetRva, detour);
     auto resolved = hook.ResolveAddress();
     if (!resolved) {
@@ -509,10 +544,8 @@ HookEngine::RegisterAddressHook(HookSiteSpec spec,
 
 std::expected<void, HookError> HookEngine::InsertHook(Hook&& hook) {
     if (m_hooks.contains(hook.Name())) {
-        return std::unexpected(MakeError(
-            HookErrorCode::InvalidState,
-            hook.Name(),
-            "Hook site is already registered"));
+        return std::unexpected(
+            MakeError(HookErrorCode::InvalidState, hook.Name(), "Hook site is already registered"));
     }
     m_hooks.emplace(hook.Name(), std::move(hook));
     return {};
@@ -536,24 +569,22 @@ std::vector<HookError> HookEngine::ResolveAll() {
 
     auto module = GetGameModuleInfo();
     if (!module) {
-        return {MakeError(
-            HookErrorCode::InvalidState, {}, "Failed to query the game module")};
+        return {MakeError(HookErrorCode::InvalidState, {}, "Failed to query the game module")};
     }
-    const auto region = std::span<const std::byte>(
-        reinterpret_cast<const std::byte*>(module->base), module->size);
+    const auto region =
+        std::span<const std::byte>(reinterpret_cast<const std::byte*>(module->base), module->size);
     auto matches = FindPatternsBatch(patterns, region);
 
     std::vector<HookError> errors;
     for (size_t index = 0; index < pending.size(); ++index) {
         Hook& hook = *pending[index];
-        if (!matches[index]) {
-            errors.push_back(MakeError(
-                HookErrorCode::PatternNotFound,
-                hook.Name(),
-                "Pattern was not found"));
+        const auto match = matches[index];
+        if (!match) {
+            errors.push_back(
+                MakeError(HookErrorCode::PatternNotFound, hook.Name(), "Pattern was not found"));
             continue;
         }
-        auto resolved = hook.FinalizeResolve(*matches[index]);
+        auto resolved = hook.FinalizeResolve(*match);
         if (!resolved) {
             errors.push_back(std::move(resolved).error());
         }
@@ -592,8 +623,8 @@ std::vector<HookError> HookEngine::InstallAll() {
         readyGroups[group] = static_cast<uint8_t>(ready);
     }
 
-    bool hasReadyGroup = std::ranges::any_of(
-        readyGroups, [](const auto& entry) { return entry.second != 0; });
+    bool hasReadyGroup =
+        std::ranges::any_of(readyGroups, [](const auto& entry) { return entry.second != 0; });
     if (hasReadyGroup) {
         auto sealed = SealGatewayArena();
         if (!sealed) {
@@ -632,14 +663,14 @@ std::vector<HookError> HookEngine::InstallAll() {
         auto transactionErrors = detail::RunHookTransaction(steps);
         if (!transactionErrors.empty()) {
             errors.insert(errors.end(),
-                          std::make_move_iterator(transactionErrors.begin()),
-                          std::make_move_iterator(transactionErrors.end()));
+                std::make_move_iterator(transactionErrors.begin()),
+                std::make_move_iterator(transactionErrors.end()));
             continue;
         }
 
         for (Hook* hook : hooks) {
-            JST_LOG_INFO(
-                "Installed hook '{}' | group='{}' | target=0x{:X} | gateway=0x{:X} | continuation=0x{:X}",
+            JST_LOG_INFO("Installed hook '{}' | group='{}' | target=0x{:X} | gateway=0x{:X} | "
+                         "continuation=0x{:X}",
                 hook->Name(),
                 group,
                 hook->Target(),
@@ -652,22 +683,71 @@ std::vector<HookError> HookEngine::InstallAll() {
 }
 
 void HookEngine::UninstallAll() {
-    ThreadSuspender suspender;
-    if (suspender.SuspendedCount() == 0) {
-        LogSuspenderWarning("UninstallAll");
+    struct UninstallLogEntry {
+        std::string_view name;
+        std::string error;
+        bool ok = false;
+    };
+
+    std::vector<UninstallLogEntry> logs;
+    try {
+        logs.reserve(m_hooks.size());
+    } catch (const std::exception& error) {
+        ReportSuppressedException("HookEngine::UninstallAll(reserve)", error.what());
+    } catch (...) {
+        ReportSuppressedException("HookEngine::UninstallAll(reserve)", nullptr);
     }
 
-    for (auto it = m_hooks.rbegin(); it != m_hooks.rend(); ++it) {
-        Hook& hook = it->second;
-        if (!hook.IsInstalled()) {
-            continue;
+    bool suspendedZero = false;
+    {
+        ThreadSuspender suspender;
+        suspendedZero = suspender.SuspendedCount() == 0;
+
+        for (auto it = m_hooks.rbegin(); it != m_hooks.rend(); ++it) {
+            Hook& hook = it->second;
+            if (!hook.IsInstalled() && !hook.NeedsInstallRollback()) {
+                continue;
+            }
+            try {
+                auto removed = hook.Uninstall();
+                if (logs.size() < logs.capacity()) {
+                    if (!removed) {
+                        logs.push_back(UninstallLogEntry{
+                            .name = hook.Name(),
+                            .error = std::move(removed).error().message,
+                            .ok = false,
+                        });
+                    } else {
+                        logs.push_back(UninstallLogEntry{
+                            .name = hook.Name(),
+                            .ok = true,
+                        });
+                    }
+                }
+            } catch (const std::exception& error) {
+                ReportSuppressedException("HookEngine::UninstallAll", error.what());
+            } catch (...) {
+                ReportSuppressedException("HookEngine::UninstallAll", nullptr);
+            }
         }
-        auto removed = hook.Uninstall();
-        if (!removed) {
-            JST_LOG_ERROR("Failed to uninstall hook '{}': {}",
-                          hook.Name(), removed.error().message);
+    }
+
+    if (suspendedZero) {
+        try {
+            LogSuspenderWarning("UninstallAll");
+        } catch (const std::exception& error) {
+            ReportSuppressedException("HookEngine::UninstallAll(LogSuspenderWarning)",
+                error.what());
+        } catch (...) {
+            ReportSuppressedException("HookEngine::UninstallAll(LogSuspenderWarning)", nullptr);
+        }
+    }
+
+    for (const auto& entry : logs) {
+        if (!entry.ok) {
+            JST_LOG_ERROR("Failed to uninstall hook '{}': {}", entry.name, entry.error);
         } else {
-            JST_LOG_INFO("Uninstalled hook '{}'.", hook.Name());
+            JST_LOG_INFO("Uninstalled hook '{}'.", entry.name);
         }
     }
 }
@@ -691,8 +771,7 @@ bool HookEngine::IsGroupInstalled(std::string_view group) const {
     return found;
 }
 
-std::optional<uintptr_t>
-HookEngine::GetContinuationAddress(std::string_view name) const {
+std::optional<uintptr_t> HookEngine::GetContinuationAddress(std::string_view name) const {
     auto it = m_hooks.find(name);
     if (it == m_hooks.end()) {
         return std::nullopt;
@@ -701,8 +780,7 @@ HookEngine::GetContinuationAddress(std::string_view name) const {
     return address != 0 ? std::optional{address} : std::nullopt;
 }
 
-std::expected<void, HookError>
-HookEngine::UnregisterHook(std::string_view name) {
+std::expected<void, HookError> HookEngine::UnregisterHook(std::string_view name) {
     auto it = m_hooks.find(name);
     if (it == m_hooks.end()) {
         return {};

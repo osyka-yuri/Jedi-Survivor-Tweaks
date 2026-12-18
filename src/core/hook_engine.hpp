@@ -26,7 +26,7 @@ class HookEngineTestAccess;
 class HookEngine final {
 public:
     HookEngine() = default;
-    ~HookEngine() { Shutdown(); }
+    ~HookEngine();
 
     HookEngine(const HookEngine&) = delete;
     HookEngine& operator=(const HookEngine&) = delete;
@@ -35,11 +35,10 @@ public:
 
     void Shutdown();
 
-    [[nodiscard]] std::expected<void, HookError>
-    RegisterPatternHook(HookSiteSpec spec,
-                        std::string_view pattern,
-                        int32_t offset,
-                        uintptr_t detour);
+    [[nodiscard]] std::expected<void, HookError> RegisterPatternHook(HookSiteSpec spec,
+        std::string_view pattern,
+        int32_t offset,
+        uintptr_t detour);
     [[nodiscard]] std::expected<void, HookError>
     RegisterAddressHook(HookSiteSpec spec, uintptr_t targetRva, uintptr_t detour);
 
@@ -49,11 +48,9 @@ public:
 
     [[nodiscard]] bool IsHookInstalled(std::string_view name) const;
     [[nodiscard]] bool IsGroupInstalled(std::string_view group) const;
-    [[nodiscard]] std::optional<uintptr_t>
-    GetContinuationAddress(std::string_view name) const;
+    [[nodiscard]] std::optional<uintptr_t> GetContinuationAddress(std::string_view name) const;
 
-    [[nodiscard]] std::expected<void, HookError>
-    UnregisterHook(std::string_view name);
+    [[nodiscard]] std::expected<void, HookError> UnregisterHook(std::string_view name);
 
 private:
 #if defined(JST_UNIT_TESTS)
