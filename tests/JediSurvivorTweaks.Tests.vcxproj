@@ -70,6 +70,7 @@
     <ClCompile Include="tweak_manager_tests.cpp" />
     <ClCompile Include="graphics_adapter_service_tests.cpp" />
     <ClCompile Include="import_address_hook_tests.cpp" />
+    <ClCompile Include="memory_scanner_tests.cpp" />
     <ClCompile Include="pe_imports_tests.cpp" />
     <ClCompile Include="..\src\core\config.cpp" />
     <ClCompile Include="..\src\core\detour_gate.cpp" />
