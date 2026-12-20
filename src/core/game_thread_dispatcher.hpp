@@ -34,25 +34,27 @@ public:
 
     [[nodiscard]] static GameThreadDispatcher& Instance();
 
+    GameThreadDispatcher(const GameThreadDispatcher&) = delete;
+    GameThreadDispatcher& operator=(const GameThreadDispatcher&) = delete;
+
     [[nodiscard]] std::expected<void, std::string> RegisterHook(HookEngine& hooks);
-    [[nodiscard]] std::expected<void, std::string> FinalizeResolution(
-        HookEngine& hooks);
-    [[nodiscard]] std::expected<void, std::string> FinalizeInstallation(
-        HookEngine& hooks);
+    [[nodiscard]] std::expected<void, std::string> FinalizeResolution(HookEngine& hooks);
+    [[nodiscard]] std::expected<void, std::string> FinalizeInstallation(HookEngine& hooks);
 
     void SetTickHandler(TickHandler handler);
     void MarkUnavailable(std::string reason);
     void BeginShutdown();
-    [[nodiscard]] std::expected<void, std::string> ShutdownHook(
-        HookEngine& hooks);
+    [[nodiscard]] std::expected<void, std::string> ShutdownHook(HookEngine& hooks);
     void Stop();
 
     [[nodiscard]] GameThreadDispatcherState State() const noexcept {
         return m_state.load(std::memory_order_acquire);
     }
+
     [[nodiscard]] bool IsReady() const noexcept {
         return State() == GameThreadDispatcherState::Ready;
     }
+
     [[nodiscard]] bool IsCurrentGameThread() const noexcept;
     [[nodiscard]] std::string UnavailableReason() const;
 
@@ -62,14 +64,10 @@ private:
     GameThreadDispatcher() = default;
     ~GameThreadDispatcher() = default;
 
-    GameThreadDispatcher(const GameThreadDispatcher&) = delete;
-    GameThreadDispatcher& operator=(const GameThreadDispatcher&) = delete;
-
     static void __fastcall TickDetour(void* engineLoop) noexcept;
     void DispatchAfterOriginalTick() noexcept;
 
-    std::atomic<GameThreadDispatcherState> m_state{
-        GameThreadDispatcherState::Stopped};
+    std::atomic<GameThreadDispatcherState> m_state{GameThreadDispatcherState::Stopped};
     std::atomic<EngineTickFn> m_originalTick{nullptr};
     DetourGate m_detourGate;
     std::atomic<uint32_t> m_activeDetours{0};

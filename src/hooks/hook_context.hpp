@@ -13,19 +13,21 @@
 // allow moving the struct into the namespace itself.
 extern "C" {
 #pragma warning(push)
-#pragma warning(disable: 4324)  // JstContext is padded due to alignas(16). The
-                                // Tail padding is intentional: the asm indexes
-                                // g_contexts with CONTEXT_SIZE=32 and every
-                                // element must remain 16-byte aligned.
+#pragma warning(disable : 4324) // JstContext is padded due to alignas(16). The
+
+// Tail padding is intentional: the asm indexes
+// g_contexts with CONTEXT_SIZE=32 and every
+// element must remain 16-byte aligned.
 struct alignas(16) JstContext {
-    std::uintptr_t resumeAddress;  // [r11 + 0]  jumped to by `ret` in detours
-    float          multiplier;     // [r11 + 8]  configured per-tweak value
-    float          one;            // [r11 + 12] constant 1.0f -- used by the
-                                   //            GameplayFOV detour to compute
-                                   //            (multiplier - 1) via `subss`
+    std::uintptr_t resumeAddress = 0; // [r11 + 0]  jumped to by `ret` in detours
+    float multiplier = 1.0f;          // [r11 + 8]  configured per-tweak value
+    float one = 1.0f;                 // [r11 + 12] constant 1.0f -- used by the
+                                      //            GameplayFOV detour to compute
+                                      //            (multiplier - 1) via `subss`
     // StreamingPoolFix protocol at [16..23].
     jst::core::StreamingPoolPayload streamingPool;
 };
+
 #pragma warning(pop)
 } // extern "C"
 
@@ -34,10 +36,10 @@ struct alignas(16) JstContext {
 static_assert(sizeof(JstContext) == 32, "tweak_hooks.asm expects CONTEXT_SIZE EQU 32");
 static_assert(alignof(JstContext) == 16, "tweak_hooks.asm assumes 16-byte alignment");
 static_assert(offsetof(JstContext, resumeAddress) == 0, "tweak_hooks.asm uses [r11 + 0]");
-static_assert(offsetof(JstContext, multiplier) == 8,         "tweak_hooks.asm uses [r11 + 8]");
-static_assert(offsetof(JstContext, one) == 12,               "tweak_hooks.asm uses [r11 + 12]");
+static_assert(offsetof(JstContext, multiplier) == 8, "tweak_hooks.asm uses [r11 + 8]");
+static_assert(offsetof(JstContext, one) == 12, "tweak_hooks.asm uses [r11 + 12]");
 static_assert(offsetof(JstContext, streamingPool) == 16,
-              "tweak_hooks.asm expects StreamingPoolPayload at [r11 + 16]");
+    "tweak_hooks.asm expects StreamingPoolPayload at [r11 + 16]");
 static_assert(offsetof(JstContext, streamingPool) % alignof(uint64_t) == 0);
 static_assert(offsetof(jst::core::StreamingPoolPayload, forcedBytes) == 0);
 

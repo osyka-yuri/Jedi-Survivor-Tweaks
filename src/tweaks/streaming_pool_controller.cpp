@@ -1,9 +1,13 @@
 #include "streaming_pool_controller.hpp"
+#include "streaming_pool_policy.hpp"
 
 #include <atomic>
 #include <cmath>
+#include <cstdint>
+#include <expected>
 #include <format>
-#include <utility>
+#include <mutex>
+#include <string>
 
 namespace jst::tweaks {
 
@@ -12,8 +16,7 @@ namespace {
 // This is deliberately not the manual-default authority. It is the only
 // automatic terminal selection for an unavailable, invalid, or nonpositive
 // engine read and is never persisted or subject to the manual GPU policy.
-inline constexpr uint64_t kAutomaticFallbackBytes =
-    2ull * kPoolSizeBytesPerGiB;
+inline constexpr uint64_t kAutomaticFallbackBytes = 2ull * kPoolSizeBytesPerGiB;
 
 } // namespace
 
@@ -25,13 +28,14 @@ std::string FormatStreamingPoolStatus(const StreamingPoolSnapshot& snapshot) {
         break;
     case StreamingPoolState::WaitingForEngine:
         status = snapshot.lockedBytes == 0
-            ? "Waiting for engine pool size..."
-            : std::format("Waiting for engine pool size... holding {:.1f} GB",
-                          snapshot.effectiveGb);
+                     ? "Waiting for engine pool size..."
+                     : std::format("Waiting for engine pool size... holding {:.1f} GB",
+                           snapshot.effectiveGb);
         break;
     case StreamingPoolState::Automatic:
         status = std::format("Auto: {:.2f} GB (engine {} MB)",
-                             snapshot.effectiveGb, snapshot.enginePoolMb);
+            snapshot.effectiveGb,
+            snapshot.enginePoolMb);
         break;
     case StreamingPoolState::AutomaticFallback:
         status = "Auto fallback: 2.00 GB";
@@ -40,15 +44,14 @@ std::string FormatStreamingPoolStatus(const StreamingPoolSnapshot& snapshot) {
         status = std::format("Manual: {:.1f} GB", snapshot.effectiveGb);
         if (!std::isfinite(snapshot.requestedManualGb) ||
             snapshot.requestedManualGb != snapshot.effectiveGb) {
-            status += std::format(" (requested {:.1f} GB)",
-                                  snapshot.requestedManualGb);
+            status += std::format(" (requested {:.1f} GB)", snapshot.requestedManualGb);
         }
         break;
     }
     if (snapshot.policy.dedicatedVideoMemoryBytes) {
         status += std::format(" | GPU {:.1f} GB, manual max {:.1f} GB",
-                              PoolSizeBytesToGb(*snapshot.policy.dedicatedVideoMemoryBytes),
-                              snapshot.policy.limits.MaximumGb());
+            PoolSizeBytesToGb(*snapshot.policy.dedicatedVideoMemoryBytes),
+            snapshot.policy.limits.MaximumGb());
     } else {
         status += " | VRAM unavailable; manual max 12.0 GB";
     }
@@ -56,19 +59,18 @@ std::string FormatStreamingPoolStatus(const StreamingPoolSnapshot& snapshot) {
 }
 
 StreamingPoolController::StreamingPoolController(PoolSizePolicy policy)
-    : m_policy(std::move(policy)),
+    : m_policy(policy),
       m_effectiveGb(m_policy.limits.DefaultGb()),
-      m_requestedManualGb(m_policy.limits.DefaultGb()) {}
+      m_requestedManualGb(m_policy.limits.DefaultGb()) {
+}
 
 void StreamingPoolController::PublishLocked(uint64_t bytes) const noexcept {
     if (m_payload) {
-        std::atomic_ref<uint64_t>(m_payload->forcedBytes)
-            .store(bytes, std::memory_order_release);
+        std::atomic_ref<uint64_t>(m_payload->forcedBytes).store(bytes, std::memory_order_release);
     }
 }
 
-void StreamingPoolController::BindPayload(
-    jst::core::StreamingPoolPayload& payload) {
+void StreamingPoolController::BindPayload(jst::core::StreamingPoolPayload& payload) {
     std::lock_guard lock(m_mutex);
     m_payload = &payload;
     PublishLocked(m_lockedBytes);
@@ -79,7 +81,7 @@ bool StreamingPoolController::UpdatePolicy(PoolSizePolicy policy) {
     if (m_policy == policy) {
         return false;
     }
-    m_policy = std::move(policy);
+    m_policy = policy;
     if (m_state == StreamingPoolState::Manual) {
         PublishManualLocked();
     }
@@ -96,20 +98,18 @@ void StreamingPoolController::ArmAuto(uint64_t generation) {
     PublishLocked(m_lockedBytes);
 }
 
-StreamingPoolAutoReadResult StreamingPoolController::CompleteAutoRead(
-    uint64_t generation,
+StreamingPoolAutoReadResult StreamingPoolController::CompleteAutoRead(uint64_t generation,
     std::expected<int32_t, std::string> enginePoolMb) {
     std::lock_guard lock(m_mutex);
-    if (generation != m_generation ||
-        m_state != StreamingPoolState::WaitingForEngine) {
+    if (generation != m_generation || m_state != StreamingPoolState::WaitingForEngine) {
         return {.completion = StreamingPoolAutoCompletion::Stale,
-                .snapshot = {.state = m_state,
-                             .lockedBytes = m_lockedBytes,
-                             .effectiveGb = m_effectiveGb,
-                             .requestedManualGb = m_requestedManualGb,
-                             .enginePoolMb = m_enginePoolMb,
-                             .generation = m_generation,
-                             .policy = m_policy}};
+            .snapshot = {.state = m_state,
+                .lockedBytes = m_lockedBytes,
+                .effectiveGb = m_effectiveGb,
+                .requestedManualGb = m_requestedManualGb,
+                .enginePoolMb = m_enginePoolMb,
+                .generation = m_generation,
+                .policy = m_policy}};
     }
 
     if (enginePoolMb) {
@@ -120,33 +120,32 @@ StreamingPoolAutoReadResult StreamingPoolController::CompleteAutoRead(
             m_effectiveGb = PoolSizeBytesToGb(*bytes);
             PublishLocked(*bytes);
             return {.completion = StreamingPoolAutoCompletion::Exact,
-                    .snapshot = {.state = m_state,
-                                 .lockedBytes = m_lockedBytes,
-                                 .effectiveGb = m_effectiveGb,
-                                 .requestedManualGb = m_requestedManualGb,
-                                 .enginePoolMb = m_enginePoolMb,
-                                 .generation = m_generation,
-                                 .policy = m_policy}};
+                .snapshot = {.state = m_state,
+                    .lockedBytes = m_lockedBytes,
+                    .effectiveGb = m_effectiveGb,
+                    .requestedManualGb = m_requestedManualGb,
+                    .enginePoolMb = m_enginePoolMb,
+                    .generation = m_generation,
+                    .policy = m_policy}};
         }
     }
 
-    const std::string diagnostic = enginePoolMb
-        ? "engine pool size must be a positive MB value"
-        : enginePoolMb.error();
+    const std::string diagnostic =
+        enginePoolMb ? "engine pool size must be a positive MB value" : enginePoolMb.error();
     m_state = StreamingPoolState::AutomaticFallback;
     m_enginePoolMb = 0;
     m_lockedBytes = kAutomaticFallbackBytes;
     m_effectiveGb = PoolSizeBytesToGb(kAutomaticFallbackBytes);
     PublishLocked(m_lockedBytes);
     return {.completion = StreamingPoolAutoCompletion::Fallback,
-            .snapshot = {.state = m_state,
-                         .lockedBytes = m_lockedBytes,
-                         .effectiveGb = m_effectiveGb,
-                         .requestedManualGb = m_requestedManualGb,
-                         .enginePoolMb = 0,
-                         .generation = m_generation,
-                         .policy = m_policy},
-            .diagnostic = diagnostic};
+        .snapshot = {.state = m_state,
+            .lockedBytes = m_lockedBytes,
+            .effectiveGb = m_effectiveGb,
+            .requestedManualGb = m_requestedManualGb,
+            .enginePoolMb = 0,
+            .generation = m_generation,
+            .policy = m_policy},
+        .diagnostic = diagnostic};
 }
 
 void StreamingPoolController::PublishManualLocked() {
@@ -156,14 +155,11 @@ void StreamingPoolController::PublishManualLocked() {
     PublishLocked(m_lockedBytes);
 }
 
-void StreamingPoolController::ArmManual(
-    uint64_t generation,
-    float requestedPoolSizeGb) {
+void StreamingPoolController::ArmManual(uint64_t generation, float requestedPoolSizeGb) {
     std::lock_guard lock(m_mutex);
     m_generation = generation;
-    m_requestedManualGb = std::isfinite(requestedPoolSizeGb)
-        ? requestedPoolSizeGb
-        : m_policy.limits.DefaultGb();
+    m_requestedManualGb =
+        std::isfinite(requestedPoolSizeGb) ? requestedPoolSizeGb : m_policy.limits.DefaultGb();
     m_state = StreamingPoolState::Manual;
     PublishManualLocked();
 }
@@ -171,12 +167,12 @@ void StreamingPoolController::ArmManual(
 StreamingPoolSnapshot StreamingPoolController::Snapshot() const {
     std::lock_guard lock(m_mutex);
     return {.state = m_state,
-            .lockedBytes = m_lockedBytes,
-            .effectiveGb = m_effectiveGb,
-            .requestedManualGb = m_requestedManualGb,
-            .enginePoolMb = m_enginePoolMb,
-            .generation = m_generation,
-            .policy = m_policy};
+        .lockedBytes = m_lockedBytes,
+        .effectiveGb = m_effectiveGb,
+        .requestedManualGb = m_requestedManualGb,
+        .enginePoolMb = m_enginePoolMb,
+        .generation = m_generation,
+        .policy = m_policy};
 }
 
 } // namespace jst::tweaks

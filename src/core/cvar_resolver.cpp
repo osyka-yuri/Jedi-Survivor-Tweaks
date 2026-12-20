@@ -4,8 +4,11 @@
 #include "cvar_overrides.hpp"
 #include "cvar_scanner.hpp"
 #include "logging.hpp"
+#include "pe_types.hpp"
 #include "pe_utils.hpp"
 #include "string_utils.hpp"
+#include <cstdint>
+#include <optional>
 
 namespace jst::core {
 
@@ -19,8 +22,8 @@ namespace {
     if (!utils::IsValidPointer(vtable)) {
         return false;
     }
-    const uintptr_t setter = utils::SafeReadPointer(
-        vtable + cvar_layout::kVtableSetString * sizeof(uintptr_t));
+    const uintptr_t setter =
+        utils::SafeReadPointer(vtable + cvar_layout::kVtableSetString * sizeof(uintptr_t));
     if (!utils::IsExecutablePointer(setter)) {
         return false;
     }
@@ -28,23 +31,19 @@ namespace {
     if (!utils::IsValidPointer(flagsAddress)) {
         return false;
     }
-    const uint32_t flags = utils::SafeReadInt32(flagsAddress);
+    const uint32_t flags = static_cast<uint32_t>(utils::SafeReadInt32(flagsAddress));
     return (flags & cvar_layout::kSetByMask) <= cvar_layout::kSetByConsole;
 }
 
-ResolvedCVar MakeResolvedCVar(
-    uintptr_t object,
-    const CVarOverride* override) {
+ResolvedCVar MakeResolvedCVar(uintptr_t object, const CVarOverride* override) {
     const uintptr_t vtable = utils::SafeReadPointer(object);
-    const uintptr_t setter = utils::SafeReadPointer(
-        vtable + cvar_layout::kVtableSetString * sizeof(uintptr_t));
+    const uintptr_t setter =
+        utils::SafeReadPointer(vtable + cvar_layout::kVtableSetString * sizeof(uintptr_t));
 
     return ResolvedCVar{
         .cvarObject = object,
         .stringSetter = setter,
-        .readLayout = override
-            ? override->readLayout
-            : CVarReadLayout{},
+        .readLayout = override ? override->readLayout : CVarReadLayout{},
     };
 }
 
@@ -56,8 +55,8 @@ bool ValidateResolvedCVar(const ResolvedCVar& resolved) noexcept {
         return false;
     }
     const uintptr_t vtable = utils::SafeReadPointer(resolved.cvarObject);
-    const uintptr_t currentSetter = utils::SafeReadPointer(
-        vtable + cvar_layout::kVtableSetString * sizeof(uintptr_t));
+    const uintptr_t currentSetter =
+        utils::SafeReadPointer(vtable + cvar_layout::kVtableSetString * sizeof(uintptr_t));
     return currentSetter == resolved.stringSetter;
 }
 
@@ -69,25 +68,21 @@ uintptr_t ResolveCVarReadAddress(const ResolvedCVar& resolved) noexcept {
     case CVarStorageKind::Inline:
         return resolved.cvarObject + resolved.readLayout.valueOffset;
     case CVarStorageKind::ExternalReference:
-        return utils::SafeReadPointer(
-            resolved.cvarObject + resolved.readLayout.referenceOffset);
+        return utils::SafeReadPointer(resolved.cvarObject + resolved.readLayout.referenceOffset);
     }
     return 0;
 }
 
-std::optional<ResolvedCVar> ResolveFromScan(
-    const ScanEntry& scan,
+std::optional<ResolvedCVar> ResolveFromScan(const ScanEntry& scan,
     [[maybe_unused]] const ModuleInfo& module,
     const CVarOverride* override) {
-    JST_LOG_DEBUG(
-        "'{}': resolving CVar object (global={}, ref={}, static={}).",
+    JST_LOG_DEBUG("'{}': resolving CVar object (global={}, ref={}, static={}).",
         utils::WideToUtf8(scan.name),
         scan.globalPtrCandidates.size(),
         scan.refVarCandidates.size(),
         scan.staticRefCandidates.size());
 
-    const auto tryObject = [&](uintptr_t object)
-        -> std::optional<ResolvedCVar> {
+    const auto tryObject = [&](uintptr_t object) -> std::optional<ResolvedCVar> {
         if (!ValidateCVarObject(object)) {
             return std::nullopt;
         }

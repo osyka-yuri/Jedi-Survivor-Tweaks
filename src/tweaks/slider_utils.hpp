@@ -26,10 +26,7 @@ struct FloatSliderSpec {
 };
 
 [[nodiscard]] constexpr bool IsValidSpec(const FloatSliderSpec& s) noexcept {
-    return s.min <= s.max
-        && s.step >= 0.0f
-        && s.defaultValue >= s.min
-        && s.defaultValue <= s.max;
+    return s.min <= s.max && s.step >= 0.0f && s.defaultValue >= s.min && s.defaultValue <= s.max;
 }
 
 [[nodiscard]] inline bool HasSliderStep(float step) noexcept {
@@ -52,8 +49,7 @@ inline constexpr int kMaxSliderDecimalPlaces = 6;
     double scale = 1.0;
     for (int places = 0; places <= kMaxSliderDecimalPlaces; ++places) {
         const double scaled = static_cast<double>(value) * scale;
-        const double tolerance =
-            1e-7 * std::max(1.0, std::fabs(scaled));
+        const double tolerance = 1e-7 * std::max(1.0, std::fabs(scaled));
         if (std::fabs(scaled - std::round(scaled)) <= tolerance) {
             return places;
         }
@@ -77,17 +73,15 @@ struct SliderGrid {
     int64_t stepUnits = 0;
 };
 
-[[nodiscard]] inline SliderGrid MakeSliderGrid(
-    const FloatSliderSpec& spec) noexcept {
-    const int places = std::max(
-        SliderDecimalPlaces(spec.min),
-        SliderDecimalPlaces(spec.step));
+[[nodiscard]] inline SliderGrid MakeSliderGrid(const FloatSliderSpec& spec) noexcept {
+    const int places = std::max(SliderDecimalPlaces(spec.min), SliderDecimalPlaces(spec.step));
     const int64_t scale = DecimalScale(places);
+    const double scaleFactor = static_cast<double>(scale);
     return SliderGrid{
         .scale = scale,
-        .minUnits = std::llround(static_cast<double>(spec.min) * scale),
-        .maxUnits = std::llround(static_cast<double>(spec.max) * scale),
-        .stepUnits = std::llround(static_cast<double>(spec.step) * scale),
+        .minUnits = std::llround(static_cast<double>(spec.min) * scaleFactor),
+        .maxUnits = std::llround(static_cast<double>(spec.max) * scaleFactor),
+        .stepUnits = std::llround(static_cast<double>(spec.step) * scaleFactor),
     };
 }
 
@@ -102,26 +96,19 @@ struct SliderGrid {
         return 0;
     }
 
-    const int64_t count = std::llround(
-        static_cast<double>(spanUnits) /
-        static_cast<double>(grid.stepUnits));
-    return static_cast<int>(std::clamp<int64_t>(
-        count,
-        0,
-        std::numeric_limits<int>::max()));
+    const int64_t count =
+        std::llround(static_cast<double>(spanUnits) / static_cast<double>(grid.stepUnits));
+    return static_cast<int>(std::clamp<int64_t>(count, 0, std::numeric_limits<int>::max()));
 }
 
-[[nodiscard]] inline int ValueToStepIndex(
-    double value,
-    const SliderGrid& grid,
-    int maxIndex) noexcept {
+[[nodiscard]] inline int
+ValueToStepIndex(double value, const SliderGrid& grid, int maxIndex) noexcept {
     if (grid.stepUnits <= 0) {
         return 0;
     }
     const double scaledValue = value * static_cast<double>(grid.scale);
     const double index = std::round(
-        (scaledValue - static_cast<double>(grid.minUnits)) /
-        static_cast<double>(grid.stepUnits));
+        (scaledValue - static_cast<double>(grid.minUnits)) / static_cast<double>(grid.stepUnits));
     if (index <= 0.0) {
         return 0;
     }
@@ -131,24 +118,17 @@ struct SliderGrid {
     return static_cast<int>(index);
 }
 
-[[nodiscard]] inline float StepIndexToValue(
-    int index,
-    const SliderGrid& grid,
-    int maxIndex,
-    float declaredMax) noexcept {
+[[nodiscard]] inline float
+StepIndexToValue(int index, const SliderGrid& grid, int maxIndex, float declaredMax) noexcept {
     if (index >= maxIndex) {
         return declaredMax;
     }
     if (index <= 0) {
         return static_cast<float>(
-            static_cast<double>(grid.minUnits) /
-            static_cast<double>(grid.scale));
+            static_cast<double>(grid.minUnits) / static_cast<double>(grid.scale));
     }
-    const int64_t valueUnits =
-        grid.minUnits + static_cast<int64_t>(index) * grid.stepUnits;
-    return static_cast<float>(
-        static_cast<double>(valueUnits) /
-        static_cast<double>(grid.scale));
+    const int64_t valueUnits = grid.minUnits + static_cast<int64_t>(index) * grid.stepUnits;
+    return static_cast<float>(static_cast<double>(valueUnits) / static_cast<double>(grid.scale));
 }
 
 [[nodiscard]] inline float SliderIndexToValue(int index, const FloatSliderSpec& spec) noexcept {
@@ -159,11 +139,7 @@ struct SliderGrid {
     const int maxIndex = SliderStepCount(spec);
     const int clamped = std::clamp(index, 0, maxIndex);
     const SliderGrid grid = MakeSliderGrid(spec);
-    return StepIndexToValue(
-        clamped,
-        grid,
-        maxIndex,
-        spec.max);
+    return StepIndexToValue(clamped, grid, maxIndex, spec.max);
 }
 
 [[nodiscard]] inline int SliderValueToIndex(float value, const FloatSliderSpec& spec) noexcept {
@@ -206,13 +182,20 @@ struct SliderGrid {
     }
 
     switch (detail::SliderDecimalPlaces(step)) {
-    case 0: return "%.0f";
-    case 1: return "%.1f";
-    case 2: return "%.2f";
-    case 3: return "%.3f";
-    case 4: return "%.4f";
-    case 5: return "%.5f";
-    default: return "%.6f";
+    case 0:
+        return "%.0f";
+    case 1:
+        return "%.1f";
+    case 2:
+        return "%.2f";
+    case 3:
+        return "%.3f";
+    case 4:
+        return "%.4f";
+    case 5:
+        return "%.5f";
+    default:
+        return "%.6f";
     }
 }
 

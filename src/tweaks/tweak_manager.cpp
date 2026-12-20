@@ -2,11 +2,17 @@
 
 #include "core/config.hpp"
 #include "core/hook_engine.hpp"
+#include "core/logging.hpp"
+#include "tweak.hpp"
+#include <cstddef>
+#include <expected>
+#include <functional>
+#include <ranges>
+#include <string>
 
 namespace jst::tweaks {
 
-std::expected<void, std::string> TweakManager::Prepare(
-    core::HookEngine& hooks,
+std::expected<void, std::string> TweakManager::Prepare(core::HookEngine& hooks,
     const core::Config& config) {
     if (m_started) {
         return std::unexpected("TweakManager has already started");
@@ -20,20 +26,16 @@ std::expected<void, std::string> TweakManager::Prepare(
                 .stage = TweakStage::Failed,
                 .error = configured.error(),
             };
-            JST_LOG_ERROR(
-                "Failed to configure tweak '{}': {}.",
+            JST_LOG_ERROR("Failed to configure tweak '{}': {}.",
                 entry.tweak->Name(),
                 configured.error());
             continue;
         }
 
         if (!configured->enabled &&
-            entry.tweak->ActivationMode() ==
-                TweakActivationMode::LaunchGated) {
+            entry.tweak->ActivationMode() == TweakActivationMode::LaunchGated) {
             entry.status.stage = TweakStage::Disabled;
-            JST_LOG_INFO(
-                "Tweak '{}' is disabled in config.",
-                entry.tweak->Name());
+            JST_LOG_INFO("Tweak '{}' is disabled in config.", entry.tweak->Name());
             continue;
         }
 
@@ -43,8 +45,7 @@ std::expected<void, std::string> TweakManager::Prepare(
                 .stage = TweakStage::Failed,
                 .error = prepared.error(),
             };
-            JST_LOG_ERROR(
-                "Failed to prepare tweak '{}': {}.",
+            JST_LOG_ERROR("Failed to prepare tweak '{}': {}.",
                 entry.tweak->Name(),
                 prepared.error());
             continue;
@@ -66,8 +67,7 @@ void TweakManager::FinalizeResolution(core::HookEngine& hooks) {
                 .stage = TweakStage::Failed,
                 .error = finalized.error(),
             };
-            JST_LOG_ERROR(
-                "Failed to finalize tweak resolution '{}': {}.",
+            JST_LOG_ERROR("Failed to finalize tweak resolution '{}': {}.",
                 entry.tweak->Name(),
                 finalized.error());
             continue;
@@ -88,8 +88,7 @@ size_t TweakManager::FinalizeInstallation(core::HookEngine& hooks) {
                 .stage = TweakStage::Failed,
                 .error = finalized.error(),
             };
-            JST_LOG_ERROR(
-                "Failed to publish tweak '{}': {}.",
+            JST_LOG_ERROR("Failed to publish tweak '{}': {}.",
                 entry.tweak->Name(),
                 finalized.error());
             continue;
@@ -98,23 +97,18 @@ size_t TweakManager::FinalizeInstallation(core::HookEngine& hooks) {
         ++activeCount;
     }
 
-    JST_LOG_INFO(
-        "Initialized. Active tweaks: {}/{}.",
-        activeCount,
-        m_entries.size());
+    JST_LOG_INFO("Initialized. Active tweaks: {}/{}.", activeCount, m_entries.size());
     return activeCount;
 }
 
-void TweakManager::IterateTweaks(
-    const std::function<void(ITweak&, const TweakStatus&)>& visitor) {
+void TweakManager::IterateTweaks(const std::function<void(ITweak&, const TweakStatus&)>& visitor) {
     for (auto& entry : m_entries) {
         visitor(*entry.tweak, entry.status);
     }
 }
 
 void TweakManager::IterateTweaks(
-    const std::function<void(const ITweak&, const TweakStatus&)>& visitor)
-    const {
+    const std::function<void(const ITweak&, const TweakStatus&)>& visitor) const {
     for (const auto& entry : m_entries) {
         visitor(*entry.tweak, entry.status);
     }
@@ -124,10 +118,10 @@ void TweakManager::Shutdown() {
     if (!m_started) {
         return;
     }
-    for (auto it = m_entries.rbegin(); it != m_entries.rend(); ++it) {
-        if (it->prepared) {
-            it->tweak->Shutdown();
-            it->prepared = false;
+    for (auto& entry : std::views::reverse(m_entries)) {
+        if (entry.prepared) {
+            entry.tweak->Shutdown();
+            entry.prepared = false;
         }
     }
     m_entries.clear();

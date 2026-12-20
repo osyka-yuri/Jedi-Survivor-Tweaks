@@ -1,17 +1,22 @@
 #include "gateway_allocator.hpp"
 #include "scoped_virtual_protect.hpp"
 
+#include "hook_types.hpp"
 #include "memory_scanner.hpp" // GetGameModuleInfo
 
 #include <windows.h>
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
+#include <expected>
 #include <format>
 #include <limits>
 #include <mutex>
-#include <utility>
+#include <span>
+#include <string_view>
 
 namespace jst::core::detail {
 
@@ -19,7 +24,7 @@ using jst::core::MakeError;
 
 namespace {
 
-constexpr size_t kArenaSize   = 64 * 1024;
+constexpr size_t kArenaSize = size_t{64} * 1024;
 // A guarded returning-call gateway needs room for admission acquisition,
 // detour invocation, activity release/wakeup, and the closed-gate bypass.
 constexpr size_t kGatewaySize = 128;
@@ -48,28 +53,26 @@ void* TryAllocateNear(uintptr_t origin, size_t size) {
     const uintptr_t maximumAddress =
         reinterpret_cast<uintptr_t>(systemInfo.lpMaximumApplicationAddress);
     const uintptr_t alignedOrigin = AlignDown(origin, granularity);
-    const uint64_t maximumDistance =
-        static_cast<uint64_t>(std::numeric_limits<int32_t>::max());
+    const uint64_t maximumDistance = static_cast<uint64_t>(std::numeric_limits<int32_t>::max());
 
     for (uint64_t distance = 0; distance <= maximumDistance; distance += granularity) {
         if (distance <= alignedOrigin - minimumAddress) {
             const uintptr_t candidate = alignedOrigin - static_cast<uintptr_t>(distance);
             if (void* memory = VirtualAlloc(reinterpret_cast<void*>(candidate),
-                                            size,
-                                            MEM_COMMIT | MEM_RESERVE,
-                                            PAGE_READWRITE)) {
+                    size,
+                    MEM_COMMIT | MEM_RESERVE,
+                    PAGE_READWRITE)) {
                 return memory;
             }
         }
 
-        if (distance != 0 &&
-            distance <= maximumAddress - alignedOrigin &&
+        if (distance != 0 && distance <= maximumAddress - alignedOrigin &&
             alignedOrigin + distance <= maximumAddress - size) {
             const uintptr_t candidate = alignedOrigin + static_cast<uintptr_t>(distance);
             if (void* memory = VirtualAlloc(reinterpret_cast<void*>(candidate),
-                                            size,
-                                            MEM_COMMIT | MEM_RESERVE,
-                                            PAGE_READWRITE)) {
+                    size,
+                    MEM_COMMIT | MEM_RESERVE,
+                    PAGE_READWRITE)) {
                 return memory;
             }
         }
@@ -102,8 +105,12 @@ bool EnsureInitialized() {
 
 void WriteAbsoluteJumpImpl(std::span<std::byte> destination, uintptr_t target) {
     static constexpr std::array<std::byte, 6> opcode{
-        std::byte{0xFF}, std::byte{0x25}, std::byte{0x00},
-        std::byte{0x00}, std::byte{0x00}, std::byte{0x00},
+        std::byte{0xFF},
+        std::byte{0x25},
+        std::byte{0x00},
+        std::byte{0x00},
+        std::byte{0x00},
+        std::byte{0x00},
     };
     std::copy(opcode.begin(), opcode.end(), destination.begin());
     std::memcpy(destination.data() + opcode.size(), &target, sizeof(target));
@@ -118,28 +125,24 @@ GatewayAllocator& GatewayAllocator::Instance() {
     return instance;
 }
 
-std::expected<ExecutableMemory, HookError>
-GatewayAllocator::AllocateGateway(std::string_view site) {
+std::expected<ExecutableMemory, HookError> GatewayAllocator::AllocateGateway(
+    std::string_view site) {
     if (!EnsureInitialized()) {
-        return std::unexpected(MakeError(
-            HookErrorCode::AllocationFailure,
+        return std::unexpected(MakeError(HookErrorCode::AllocationFailure,
             site,
             "Failed to allocate a gateway arena within rel32 range of the game module"));
     }
 
     std::lock_guard lock(g_state.mutex);
     if (g_state.sealed) {
-        return std::unexpected(MakeError(
-            HookErrorCode::InvalidState,
+        return std::unexpected(MakeError(HookErrorCode::InvalidState,
             site,
             "Gateway arena is sealed; new hook sites cannot be registered"));
     }
     if (g_state.used + kGatewaySize > kArenaSize) {
-        return std::unexpected(MakeError(
-            HookErrorCode::TrampolineCapacityExceeded,
+        return std::unexpected(MakeError(HookErrorCode::TrampolineCapacityExceeded,
             site,
-            std::format("Gateway arena exhausted ({}/{} bytes)",
-                        g_state.used, kArenaSize)));
+            std::format("Gateway arena exhausted ({}/{} bytes)", g_state.used, kArenaSize)));
     }
 
     auto* slice = g_state.base + g_state.used;
@@ -158,16 +161,13 @@ std::expected<void, HookError> GatewayAllocator::Seal() {
 
     ScopedVirtualProtect protection(g_state.base, g_state.used, PAGE_EXECUTE_READ);
     if (!protection.Active()) {
-        return std::unexpected(MakeError(
-            HookErrorCode::ProtectionFailure,
+        return std::unexpected(MakeError(HookErrorCode::ProtectionFailure,
             {},
-            std::format("Failed to seal gateway arena as RX (Win32 error {})",
-                        GetLastError())));
+            std::format("Failed to seal gateway arena as RX (Win32 error {})", GetLastError())));
     }
     g_state.sealed = true;
     if (!protection.FlushInstructionCache()) {
-        return std::unexpected(MakeError(
-            HookErrorCode::CacheFlushFailure,
+        return std::unexpected(MakeError(HookErrorCode::CacheFlushFailure,
             {},
             std::format("Failed to flush gateway arena (Win32 error {})", GetLastError())));
     }

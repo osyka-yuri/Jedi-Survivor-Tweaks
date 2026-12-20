@@ -1,12 +1,19 @@
 #include "custom_cvars.hpp"
 
 #include "core/config.hpp"
+#include "core/cvar_system.hpp"
+#include "core/hook_engine.hpp"
 #include "core/logging.hpp"
 #include "core/string_utils.hpp"
-#include "cvar_runtime_status.hpp"
 #include "custom_cvar_value.hpp"
+#include "cvar_runtime_status.hpp"
+#include "tweak.hpp"
 
+#include <cstddef>
+#include <expected>
 #include <format>
+#include <optional>
+#include <string>
 
 namespace jst::tweaks {
 
@@ -27,8 +34,7 @@ std::expected<TweakActivation, std::string> CustomCVarsTweak::Configure(
             }
             const auto normalized = NormalizeCustomCVarValue(rawValue);
             if (!normalized) {
-                JST_LOG_ERROR(
-                    "Skipping CVar '{}' with invalid numeric value '{}'.",
+                JST_LOG_ERROR("Skipping CVar '{}' with invalid numeric value '{}'.",
                     name,
                     rawValue);
                 continue;
@@ -53,12 +59,9 @@ std::expected<void, std::string> CustomCVarsTweak::Prepare(
     m_tickets.reserve(m_entries.size());
 
     for (const auto& entry : m_entries) {
-        const auto result = cvars.SetString(
-            entry.name,
-            entry.value,
-            jst::core::CVarCommandSource::Custom);
-        if (result.rejection ==
-            jst::core::CVarRejectionReason::ManagedConflict) {
+        const auto result =
+            cvars.SetString(entry.name, entry.value, jst::core::CVarCommandSource::Custom);
+        if (result.rejection == jst::core::CVarRejectionReason::ManagedConflict) {
             ++m_initialManagedConflicts;
             continue;
         }
@@ -78,8 +81,7 @@ std::expected<void, std::string> CustomCVarsTweak::Prepare(
         }
     }
 
-    JST_LOG_INFO(
-        "CustomCVars: {} queued, {} coalesced, {} conflicts, {} rejected.",
+    JST_LOG_INFO("CustomCVars: {} queued, {} coalesced, {} conflicts, {} rejected.",
         queued,
         replaced,
         m_initialManagedConflicts,
@@ -106,17 +108,16 @@ std::optional<TweakRuntimeStatus> CustomCVarsTweak::RuntimeStatus() const {
     for (const auto& ticket : m_tickets) {
         const auto snapshot = ticket.Snapshot();
         if (snapshot.state == jst::core::CVarCommandState::Superseded &&
-            snapshot.supersedeReason ==
-                jst::core::CVarSupersedeReason::ManagedPriority) {
+            snapshot.supersedeReason == jst::core::CVarSupersedeReason::ManagedPriority) {
             ++managedConflicts;
         }
     }
     if (managedConflicts != 0) {
-        status.message = std::format(
-            "{} custom CVar{} skipped because specialized tweaks control {}.",
-            managedConflicts,
-            managedConflicts == 1 ? " was" : "s were",
-            managedConflicts == 1 ? "it" : "them");
+        status.message =
+            std::format("{} custom CVar{} skipped because specialized tweaks control {}.",
+                managedConflicts,
+                managedConflicts == 1 ? " was" : "s were",
+                managedConflicts == 1 ? "it" : "them");
     }
     return status;
 }
