@@ -1,10 +1,10 @@
-#include "core/streaming_pool_protocol.hpp"
+#include "test_check.hpp"
 #include "tweaks/streaming_pool_controller.hpp"
 #include "tweaks/streaming_pool_policy.hpp"
-#include "test_check.hpp"
 
-#include <cmath>
+#include <cstdint>
 #include <limits>
+#include <optional>
 #include <string>
 
 namespace {
@@ -32,16 +32,14 @@ void TestPoolSizeSetting() {
         Check(NearlyEqual(p2.limits.MaximumGb(), 1.4f), "2 GiB -> 1.4 GiB maximum");
         Check(NearlyEqual(p2.limits.DefaultGb(), 1.4f), "2 GiB default is policy-capped");
         Check(NearlyEqual(fractional.limits.MaximumGb(), 5.2f),
-              "fractional VRAM is floored to the 0.1 GiB policy grid");
-        Check(fractional.limits.maximumBytes ==
-                  52ull * kPoolSizeBytesPerGiB / 10,
-              "fractional policy ceiling uses exact rational GiB bytes");
-        Check(fractional.limits.maximumBytes <=
-                  *fractional.dedicatedVideoMemoryBytes * 7 / 10,
-              "fractional ceiling never exceeds 70% dedicated VRAM");
+            "fractional VRAM is floored to the 0.1 GiB policy grid");
+        Check(fractional.limits.maximumBytes == 52ull * kPoolSizeBytesPerGiB / 10,
+            "fractional policy ceiling uses exact rational GiB bytes");
+        Check(fractional.dedicatedVideoMemoryBytes.has_value() &&
+                  fractional.limits.maximumBytes <= *fractional.dedicatedVideoMemoryBytes * 7 / 10,
+            "fractional ceiling never exceeds 70% dedicated VRAM");
         Check(!legacy.HasDedicatedVideoMemory(), "unknown VRAM uses legacy policy");
-        Check(NearlyEqual(legacy.limits.MaximumGb(), 12.0f),
-              "legacy ceiling remains 12 GiB");
+        Check(NearlyEqual(legacy.limits.MaximumGb(), 12.0f), "legacy ceiling remains 12 GiB");
     }
 
     // Even very small fixed VRAM cannot make the policy internally impossible.
@@ -50,7 +48,7 @@ void TestPoolSizeSetting() {
         Check(NearlyEqual(tiny.limits.MinimumGb(), 0.5f) &&
                   NearlyEqual(tiny.limits.MaximumGb(), 0.5f) &&
                   NearlyEqual(tiny.limits.DefaultGb(), 0.5f),
-              "minimum ceiling and default converge at 0.5 GiB");
+            "minimum ceiling and default converge at 0.5 GiB");
     }
 
     Check(IsPoolSizeAutoLiteral("auto"), "auto literal is accepted");
@@ -62,13 +60,13 @@ void TestPoolSizeSetting() {
         const auto manual = ParsePoolSizeGb(" 16.25 ");
         Check(automatic.IsAuto(), "auto parses as automatic mode");
         Check(!manual.IsAuto() && NearlyEqual(manual.requestedManualGb, 16.25f),
-              "manual request is retained without policy clamping");
+            "manual request is retained without policy clamping");
         for (const auto invalid : {"", "garbage", "2 GB", "nan", "inf", "-inf"}) {
             Check(ParsePoolSizeGb(invalid).IsAuto(),
-                  std::string("invalid/non-finite input falls back to auto: ") + invalid);
+                std::string("invalid/non-finite input falls back to auto: ") + invalid);
         }
         Check(FormatPoolSizeGb(manual) == "16.2",
-              "manual setting formats with the compatible one-decimal INI syntax");
+            "manual setting formats with the compatible one-decimal INI syntax");
     }
 
     // The requested manual value survives auto/manual toggles without an INI rewrite.
@@ -78,21 +76,21 @@ void TestPoolSizeSetting() {
         Check(FormatPoolSizeGb(setting) == "auto", "auto persists as one literal");
         setting.mode = PoolSizeMode::Manual;
         Check(FormatPoolSizeGb(setting) == "16.0",
-              "manual request returns after toggling out of auto");
+            "manual request returns after toggling out of auto");
     }
 
     // MiB/GiB conversions are binary and do not round an observed engine lock.
     {
         Check(EnginePoolMbToBytes(1) == kPoolSizeBytesPerMiB,
-              "one engine MiB converts exactly to bytes");
+            "one engine MiB converts exactly to bytes");
         Check(EnginePoolMbToBytes(3073) == 3073ull * kPoolSizeBytesPerMiB,
-              "non-GiB engine value preserves every MiB");
+            "non-GiB engine value preserves every MiB");
         Check(!EnginePoolMbToBytes(0) && !EnginePoolMbToBytes(-1),
-              "non-positive engine values are not ready");
+            "non-positive engine values are not ready");
         Check(PoolSizeGbToBytes(2.0f) == 2ull * kPoolSizeBytesPerGiB,
-              "two configured GiB convert exactly to bytes");
+            "two configured GiB convert exactly to bytes");
         Check(NearlyEqual(PoolSizeBytesToGb(1536ull * kPoolSizeBytesPerMiB), 1.5f),
-              "1536 MiB converts exactly to 1.5 GiB");
+            "1536 MiB converts exactly to 1.5 GiB");
     }
 
     {
@@ -104,10 +102,9 @@ void TestPoolSizeSetting() {
             .requestedManualGb = 20.0f,
             .policy = policy,
         });
-        Check(status.find("GPU 24.0 GB") != std::string::npos,
-              "status reports detected VRAM");
+        Check(status.find("GPU 24.0 GB") != std::string::npos, "status reports detected VRAM");
         Check(status.find("requested 20.0 GB") != std::string::npos,
-              "status reports normalized/manual difference");
+            "status reports normalized/manual difference");
 
         const auto waiting = FormatStreamingPoolStatus(StreamingPoolSnapshot{
             .state = StreamingPoolState::WaitingForEngine,
@@ -116,9 +113,9 @@ void TestPoolSizeSetting() {
             .policy = policy,
         });
         Check(waiting.find("Waiting for engine pool size...") != std::string::npos,
-              "waiting status is reported");
+            "waiting status is reported");
         Check(waiting.find("holding 5.0 GB") != std::string::npos,
-              "waiting status reports temporary hold size");
+            "waiting status reports temporary hold size");
 
         const auto fallback = FormatStreamingPoolStatus(StreamingPoolSnapshot{
             .state = StreamingPoolState::AutomaticFallback,
@@ -127,11 +124,10 @@ void TestPoolSizeSetting() {
             .policy = policy,
         });
         Check(fallback.find("Auto fallback: 2.00 GB") != std::string::npos,
-              "automatic fallback remains visibly automatic rather than manual");
+            "automatic fallback remains visibly automatic rather than manual");
     }
 
-    Check(NearlyEqual(NormalizePoolSizeGb(
-                          std::numeric_limits<float>::infinity()),
-                      kPoolSizeDefaultGb),
-          "non-finite runtime input normalizes to the default");
+    Check(NearlyEqual(NormalizePoolSizeGb(std::numeric_limits<float>::infinity()),
+              kPoolSizeDefaultGb),
+        "non-finite runtime input normalizes to the default");
 }
