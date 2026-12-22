@@ -71,6 +71,26 @@ Parsing trims centrally, requires full numeric consumption, rejects non-finite v
 
 Saving creates a unique sibling temp file, flushes it through `FlushFileBuffers`, closes it, and publishes it atomically with `ReplaceFileW` or `MoveFileExW`. Replacing an existing file requests an explicit sibling backup because `ReplaceFileW` may move operands before reporting failure. A classified failure restores the original and removes disposable artifacts; an ambiguous failure preserves every possible recovery copy and logs its exact paths instead of deleting potentially unique data.
 
+## External API detours and DualSense Edge
+
+`api_detour` installs inline detours on external system-DLL exports independently of game-build RVAs:
+
+- Keeps per-hook near-target RX trampolines for process lifetime.
+- Chains cleanly over existing `E9 rel32` and non-overlapping hotpatch `EB F9` prologues, refusing reuse if the target, detour, chained destination, or original prologue bytes change.
+- Synchronizes thread suspension (closing the Toolhelp snapshot before suspending threads) and retries if any thread's `RIP` sits strictly inside the patch window.
+- Preserves `m_original` on failed reinstalls of a retained trampoline, rolls back only when bytes could have been written (`WriteStage::Flush`), closes admission before resuming threads on failure, fails closed with `m_needsRollback` if restore fails, and supports bounded-timeout drain during shutdown.
+
+`DualSenseEdgeFix` presents DualSense Edge (`0x054C:0x0DF2`) as standard DualSense (`0x054C:0x0CE6`):
+
+- Rewrites VID/PID, device paths (gated on installed `CreateFile` reverse-mappers, with pure-ASCII cross-encoding lookup in `DevicePathMap`), and product names across HID, RawInput, SetupAPI, and CfgMgr32 (bounded to `*requiredSize` and first `NUL` for single strings).
+- Rewrites Edge Feature Report `0x20` identity fields (recomputing Bluetooth IEEE CRC-32 with seed `0xA3` when present), `HidP_GetCaps.OutputReportByteLength` (`64 -> 48`), and `HidP_GetValueCaps` Output Report `0x02` `ReportCount` (`63 -> 47`).
+- Zero-pads 48-byte Output Report `0x02` writes to 64 bytes in `WriteFile` and `WriteFileEx` for tracked Edge handles. Synchronous `WriteFile` completions clamp `*numberOfBytesWritten` via a local counter so callers never observe `64`, while kernel-managed `OVERLAPPED::InternalHigh` stays untouched to avoid racing completion waiters.
+- `WriteFileEx` tracks up to 64 pending callbacks via a lock-free state machine that retries across transient `Claiming` slots and clamps transferred bytes, falling back to the padding ring without callback clamping if all 64 slots remain uncompleted.
+- Kernel hooks prefer `kernelbase.dll` whenever it exports the symbol, falling back to `kernel32.dll` only if absent.
+- Handle and preparsed-data sets are lock-free with CAS-based `Clear()` so `CloseHandle` inside `ThreadSuspender` cannot deadlock and timeout drains cannot underflow counters.
+- Capability gates: handle tracking/padding require `CloseHandle`; preparsed tracking requires `HidD_FreePreparsedData`; output-cap spoofing requires both plus `HidD_GetPreparsedData`, `HidP_GetCaps`, `HidP_GetValueCaps`, `WriteFile`, and `WriteFileEx`.
+- Shutdown uses a bounded 2-second drain budget across global API hooks so blocked synchronous OS I/O cannot hang exit.
+
 ## Maintained boundaries
 
 - No engine API call is allowed from the resolver thread.

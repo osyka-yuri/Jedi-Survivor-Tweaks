@@ -6,6 +6,7 @@
 #include "tweaks/aspect_ratio_ui_fix.hpp"
 #include "tweaks/camera_distance.hpp"
 #include "tweaks/custom_cvars.hpp"
+#include "tweaks/dualsense_edge_fix.hpp"
 #include "tweaks/gameplay_fov.hpp"
 #include "tweaks/graphical_tweaks.hpp"
 #include "tweaks/interpolated_rendering.hpp"
@@ -97,6 +98,7 @@ Application::Application(const fs::path& baseDir, LoaderVariant variant) : m_var
     (void)m_tweakManager.RegisterTweak<jst::tweaks::GameplayFOV>();
     (void)m_tweakManager.RegisterTweak<jst::tweaks::CameraDistance>();
     (void)m_tweakManager.RegisterTweak<jst::tweaks::AspectRatioUIFix>();
+    (void)m_tweakManager.RegisterTweak<jst::tweaks::DualSenseEdgeFix>();
     (void)m_tweakManager.RegisterTweak<jst::tweaks::GraphicalTweaks>();
     (void)m_tweakManager.RegisterTweak<jst::tweaks::InterpolatedRenderingTweak>();
     (void)m_tweakManager.RegisterTweak<jst::tweaks::MaxFPSTweak>();

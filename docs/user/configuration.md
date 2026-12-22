@@ -12,6 +12,7 @@ The ASI version reads the file at startup. The ReShade version also exposes supp
 | `AspectRatioUIFix` | Off | `Multiplier = 0.9` | Corrects oversized UI on 16:10 displays; `1.0` leaves the original scale unchanged. |
 | `GameplayFOV` | Off | `Multiplier = 1.0` | Changes gameplay field of view. |
 | `CameraDistance` | Off | `Multiplier = 1.0` | Moves the gameplay camera closer or farther away. |
+| `DualSenseEdgeFix` | Off | `Enabled` | Enables native DualSense Edge detection without Steam Input. |
 | `GraphicalTweaks` | On | `Enabled` | Applies the configured graphics values at startup. When off, startup leaves all five managed game values untouched. |
 | `Sharpening` | On | `Strength = 1.0` | Controls sharpening from `0.0` to `10.0`; use `0.0` to remove it. |
 | `ChromaticAberration` | Off | `Enabled` | Enables or disables chromatic aberration. |
@@ -38,6 +39,10 @@ You can instead enter a number such as `2.0` to request a manual size in GiB. On
 When MaxFPS is disabled at startup, the mod leaves the game's limit untouched. When enabled, its limit is applied after the game begins running and kept stable while startup finishes. Live enable and target changes apply `TargetFPS`; live disable sets `t.MaxFPS` to `0`, which is Unreal's uncapped value.
 
 The ReShade overlay treats an accepted edit as the desired setting immediately. An amber status means the game command is still pending; red means it failed later, and the explanation is shown in the panel. A late failure does not silently rewrite your saved choice.
+
+## DualSense Edge support
+
+`DualSenseEdgeFix` is launch-gated and off by default for both the ASI plugin and the ReShade add-on. Enable it, restart the game, and connect the DualSense Edge via USB with Steam Input disabled for native adaptive triggers and haptics. Back paddles and Fn buttons continue to use any hardware profile saved on the controller.
 
 ## ReShade overlay
 

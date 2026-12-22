@@ -41,6 +41,10 @@ private:
     // Internal implementation details live in the .cpp.
 };
 
+// Allocate a committed RW region within signed rel32 range of `origin`.
+// Returns nullptr if no suitable address range is available.
+[[nodiscard]] void* TryAllocateNear(uintptr_t origin, size_t size);
+
 } // namespace detail
 
 // Convenience free functions used by the engine (thin wrappers over Instance()).

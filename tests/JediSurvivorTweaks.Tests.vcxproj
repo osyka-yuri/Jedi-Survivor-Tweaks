@@ -70,9 +70,11 @@
     <ClCompile Include="tweak_manager_tests.cpp" />
     <ClCompile Include="graphics_adapter_service_tests.cpp" />
     <ClCompile Include="import_address_hook_tests.cpp" />
+    <ClCompile Include="dualsense_edge_tests.cpp" />
     <ClCompile Include="memory_scanner_tests.cpp" />
     <ClCompile Include="pe_imports_tests.cpp" />
     <ClCompile Include="..\src\core\config.cpp" />
+    <ClCompile Include="..\src\core\api_detour.cpp" />
     <ClCompile Include="..\src\core\detour_gate.cpp" />
     <ClCompile Include="..\src\core\hook_engine.cpp" />
     <ClCompile Include="..\src\core\hook_transaction.cpp" />
@@ -93,6 +95,8 @@
     <ClCompile Include="..\src\hooks\hook_context.cpp" />
     <ClCompile Include="..\src\tweaks\hook_tweak.cpp" />
     <ClCompile Include="..\src\tweaks\tweak_manager.cpp" />
+    <ClCompile Include="..\src\tweaks\dualsense_edge_rewrite.cpp" />
+    <ClCompile Include="..\src\tweaks\dualsense_edge_fix.cpp" />
     <ClCompile Include="..\src\tweaks\graphical_tweaks.cpp" />
     <ClCompile Include="..\src\tweaks\custom_cvars.cpp" />
     <ClCompile Include="..\src\tweaks\max_fps.cpp" />

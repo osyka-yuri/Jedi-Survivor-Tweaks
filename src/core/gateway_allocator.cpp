@@ -43,47 +43,6 @@ uintptr_t AlignDown(uintptr_t value, uintptr_t alignment) {
     return value - value % alignment;
 }
 
-void* TryAllocateNear(uintptr_t origin, size_t size) {
-    SYSTEM_INFO systemInfo{};
-    GetSystemInfo(&systemInfo);
-
-    const uintptr_t granularity = systemInfo.dwAllocationGranularity;
-    const uintptr_t minimumAddress =
-        reinterpret_cast<uintptr_t>(systemInfo.lpMinimumApplicationAddress);
-    const uintptr_t maximumAddress =
-        reinterpret_cast<uintptr_t>(systemInfo.lpMaximumApplicationAddress);
-    const uintptr_t alignedOrigin = AlignDown(origin, granularity);
-    const uint64_t maximumDistance = static_cast<uint64_t>(std::numeric_limits<int32_t>::max());
-
-    for (uint64_t distance = 0; distance <= maximumDistance; distance += granularity) {
-        if (distance <= alignedOrigin - minimumAddress) {
-            const uintptr_t candidate = alignedOrigin - static_cast<uintptr_t>(distance);
-            if (void* memory = VirtualAlloc(reinterpret_cast<void*>(candidate),
-                    size,
-                    MEM_COMMIT | MEM_RESERVE,
-                    PAGE_READWRITE)) {
-                return memory;
-            }
-        }
-
-        if (distance != 0 && distance <= maximumAddress - alignedOrigin &&
-            alignedOrigin + distance <= maximumAddress - size) {
-            const uintptr_t candidate = alignedOrigin + static_cast<uintptr_t>(distance);
-            if (void* memory = VirtualAlloc(reinterpret_cast<void*>(candidate),
-                    size,
-                    MEM_COMMIT | MEM_RESERVE,
-                    PAGE_READWRITE)) {
-                return memory;
-            }
-        }
-
-        if (maximumDistance - distance < granularity) {
-            break;
-        }
-    }
-    return nullptr;
-}
-
 bool EnsureInitialized() {
     bool ok = true;
     std::call_once(g_state.initializeOnce, [&] {
@@ -116,9 +75,71 @@ void WriteAbsoluteJumpImpl(std::span<std::byte> destination, uintptr_t target) {
     std::memcpy(destination.data() + opcode.size(), &target, sizeof(target));
 }
 
+bool IsInRel32Range(uintptr_t originEnd, uintptr_t candidate) noexcept {
+    const int64_t diff = static_cast<int64_t>(candidate) - static_cast<int64_t>(originEnd);
+    return diff >= std::numeric_limits<int32_t>::min() &&
+           diff <= std::numeric_limits<int32_t>::max();
+}
+
 } // anonymous namespace
 
 // Public surface
+
+void* TryAllocateNear(uintptr_t origin, size_t size) {
+    if (size == 0) {
+        return nullptr;
+    }
+
+    SYSTEM_INFO systemInfo{};
+    GetSystemInfo(&systemInfo);
+
+    constexpr uintptr_t kRelJumpSize = 5;
+    const uintptr_t granularity = systemInfo.dwAllocationGranularity;
+    const uintptr_t minimumAddress =
+        reinterpret_cast<uintptr_t>(systemInfo.lpMinimumApplicationAddress);
+    const uintptr_t maximumAddress =
+        reinterpret_cast<uintptr_t>(systemInfo.lpMaximumApplicationAddress);
+    if (granularity == 0 || maximumAddress < size || maximumAddress < kRelJumpSize ||
+        origin < minimumAddress || origin > maximumAddress - kRelJumpSize) {
+        return nullptr;
+    }
+
+    const uintptr_t alignedOrigin = AlignDown(origin, granularity);
+    // Relative jumps patch at `origin` with a 5-byte `E9 rel32`, so verify
+    // displacement from both `origin` and `origin + 5` stays in signed rel32.
+    const uintptr_t originEnd = origin + kRelJumpSize;
+    const uint64_t maximumDistance = static_cast<uint64_t>(std::numeric_limits<int32_t>::max());
+
+    const auto tryAlloc = [&](uintptr_t candidate) -> void* {
+        if (!IsInRel32Range(originEnd, candidate) || !IsInRel32Range(origin, candidate)) {
+            return nullptr;
+        }
+        return VirtualAlloc(reinterpret_cast<void*>(candidate),
+            size,
+            MEM_COMMIT | MEM_RESERVE,
+            PAGE_READWRITE);
+    };
+
+    for (uint64_t distance = 0; distance <= maximumDistance; distance += granularity) {
+        if (alignedOrigin >= minimumAddress && distance <= alignedOrigin - minimumAddress) {
+            if (void* memory = tryAlloc(alignedOrigin - static_cast<uintptr_t>(distance))) {
+                return memory;
+            }
+        }
+
+        if (distance != 0 && alignedOrigin <= maximumAddress - size &&
+            distance <= maximumAddress - size - alignedOrigin) {
+            if (void* memory = tryAlloc(alignedOrigin + static_cast<uintptr_t>(distance))) {
+                return memory;
+            }
+        }
+
+        if (maximumDistance - distance < granularity) {
+            break;
+        }
+    }
+    return nullptr;
+}
 
 GatewayAllocator& GatewayAllocator::Instance() {
     static GatewayAllocator instance;

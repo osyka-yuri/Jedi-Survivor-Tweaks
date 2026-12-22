@@ -150,6 +150,7 @@
     </ClCompile>
     <ClCompile Include="src\main_app.cpp" />
     <ClCompile Include="src\core\config.cpp" />
+    <ClCompile Include="src\core\api_detour.cpp" />
     <ClCompile Include="src\core\detour_gate.cpp" />
     <ClCompile Include="src\core\hook_engine.cpp" />
     <ClCompile Include="src\core\hook_transaction.cpp" />
@@ -181,6 +182,8 @@
     <ClCompile Include="src\tweaks\gameplay_fov.cpp" />
     <ClCompile Include="src\tweaks\camera_distance.cpp" />
     <ClCompile Include="src\tweaks\aspect_ratio_ui_fix.cpp" />
+    <ClCompile Include="src\tweaks\dualsense_edge_rewrite.cpp" />
+    <ClCompile Include="src\tweaks\dualsense_edge_fix.cpp" />
     <ClCompile Include="src\external\zydis\Zydis.c">
       <!-- Vendored Zydis 4.1.1 (monolithic MIT single-file build). Lower warning level
            prevents upstream noise from affecting our /W4 build. -->
@@ -201,6 +204,7 @@
     <ClInclude Include="src\main_app.hpp" />
     <ClInclude Include="src\core\config.hpp" />
     <ClInclude Include="src\core\atomic_activity_guard.hpp" />
+    <ClInclude Include="src\core\api_detour.hpp" />
     <ClInclude Include="src\core\detour_gate.hpp" />
     <ClInclude Include="src\core\debounce_timer.hpp" />
     <ClInclude Include="src\core\ini_helpers.hpp" />
@@ -243,6 +247,8 @@
     <ClInclude Include="src\tweaks\gameplay_fov.hpp" />
     <ClInclude Include="src\tweaks\camera_distance.hpp" />
     <ClInclude Include="src\tweaks\aspect_ratio_ui_fix.hpp" />
+    <ClInclude Include="src\tweaks\dualsense_edge_rewrite.hpp" />
+    <ClInclude Include="src\tweaks\dualsense_edge_fix.hpp" />
     <ClInclude Include="src\tweaks\graphical_tweaks.hpp" />
     <ClInclude Include="src\tweaks\interpolated_rendering.hpp" />
     <ClInclude Include="src\tweaks\max_fps.hpp" />

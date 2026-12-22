@@ -22,6 +22,7 @@ void TestInterpolatedRendering();
 void TestTweakManager();
 void TestGraphicsAdapterService();
 void TestImportAddressHook();
+void TestDualSenseEdge();
 void TestPeImports();
 void TestMemoryScanner();
 void TestLogging();
@@ -41,6 +42,7 @@ int main() {
         TestPeImports();
         TestMemoryScanner();
         TestImportAddressHook();
+        TestDualSenseEdge();
         TestCVarResolver();
         TestCVarStartupReconciler();
         TestCVarWriter();
