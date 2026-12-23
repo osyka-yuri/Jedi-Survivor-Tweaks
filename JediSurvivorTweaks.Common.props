@@ -8,6 +8,10 @@
       <SDLCheck>true</SDLCheck>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpplatest</LanguageStandard>
+      <!-- Statically link the VC++ runtime and UCRT in release builds (including
+           tests for parity) to avoid host VC++ Redistributable dependencies and
+           STL ABI mismatches (e.g. constexpr std::mutex) on older or Wine/Proton msvcp140.dll. -->
+      <RuntimeLibrary Condition="'$(UseDebugLibraries)'!='true'">MultiThreaded</RuntimeLibrary>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;ZYDIS_STATIC_BUILD;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalIncludeDirectories>$(MSBuildThisFileDirectory)src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <AdditionalOptions>/FS /Zc:preprocessor /external:I &quot;$(MSBuildThisFileDirectory)src\external&quot; /external:I &quot;$(MSBuildThisFileDirectory)src\external\zydis&quot; /external:W0 %(AdditionalOptions)</AdditionalOptions>
