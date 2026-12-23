@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-23
+
+### Added
+
+- **DualSense Edge support** — added opt-in `[DualSenseEdgeFix] Enabled` (off by default, takes effect on launch) for native DualSense Edge support without Steam Input. Connect via USB with Steam Input disabled for adaptive triggers and haptics.
+
+### Changed
+
+- **Self-contained release builds** — release downloads no longer require external Visual C++ runtime DLLs, improving compatibility on Windows systems with older runtimes and under Wine/Proton.
+
+### Fixed
+
+- **ReShade overlay labels** — fixed unsafe handling of empty or non-terminated UI text labels.
+- **Pattern scanning** — fixed a case where shorter patterns near the end of a search region could be skipped.
+- **Shutdown and error handling** — improved hook rollback cleanup and fallback error logging during shutdown.
+
 ## [1.6.0] - 2026-09-27
 
 ### Added
