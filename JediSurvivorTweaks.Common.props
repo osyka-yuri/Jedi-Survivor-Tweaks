@@ -14,10 +14,15 @@
       <RuntimeLibrary Condition="'$(UseDebugLibraries)'!='true'">MultiThreaded</RuntimeLibrary>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;ZYDIS_STATIC_BUILD;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalIncludeDirectories>$(MSBuildThisFileDirectory)src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <AdditionalOptions>/FS /Zc:preprocessor /external:I &quot;$(MSBuildThisFileDirectory)src\external&quot; /external:I &quot;$(MSBuildThisFileDirectory)src\external\zydis&quot; /external:W0 %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalOptions>/FS /Zc:preprocessor /utf-8 /Zc:__cplusplus /options:strict /w44242 /w44254 /w44287 /w44296 /w44062 /w44265 /w44365 /w44388 /external:I &quot;$(MSBuildThisFileDirectory)src\external&quot; /external:I &quot;$(MSBuildThisFileDirectory)src\external\zydis&quot; /external:W0 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
       <AdditionalDependencies>Synchronization.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)'!='Debug'">
+    <ClCompile>
+      <AdditionalOptions>/Gw %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
   </ItemDefinitionGroup>
 </Project>
